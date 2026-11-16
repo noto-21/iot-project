@@ -1,13 +1,21 @@
+"""
+This script simulates an IoT temperature sensor device.
+It generates temperature readings and publishes them to an MQTT broker.
+"""
+
 import time
 import random
 import json
-import paho.mqtt.client as mqtt
 from datetime import datetime, timezone
-import json
+import paho.mqtt.client as mqtt
 
 
 # Config
-with open("ds_config.json", "r") as config_file:
+with open(
+    file="ds_config.json",
+    mode="r",
+    encoding="utf-8"
+) as config_file:
     config = json.load(config_file)
 
 DEVICE_ID = config.get("device_id", "temp-sensor-001")
@@ -39,7 +47,8 @@ def generate_temperature(current_temp: float) -> float:
 
 
 def on_connect(client, userdata, flags, rc):
-    """Callback for when client connects to broker
+    """
+    Callback for when client connects to broker
 
     Args:
         client: The MQTT client instance
@@ -55,6 +64,9 @@ def on_connect(client, userdata, flags, rc):
 
 
 def main():
+    """
+    Generate sensor data and publish using MQTT
+    """
     print(f"starting IoT simulation for device: {DEVICE_ID}")
     print("Press Ctrl+C to stop the simulation.\n")
     
