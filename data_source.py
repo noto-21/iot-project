@@ -1,20 +1,24 @@
-"""
-TODO:
-Use MQTT protocol to publish the data to a broker instead of printing it to the console.
-"""
-
 import time
 import random
 import json
-import paho.mqtt.client as mqtt  # Fully implement later
+import paho.mqtt.client as mqtt
 from datetime import datetime, timezone
+import json
 
 
 # Config
-DEVICE_ID = "temp-sensor-001"
-BASE_TEMPERATURE = 22.0  # Base temperature in Celsius
-VARIANCE = 0.5  # Maximum variance in temperature readings
-READING_INTERVAL = 2  # Interval between readings in seconds
+with open("ds_config.json", "r") as config_file:
+    config = json.load(config_file)
+
+DEVICE_ID = config.get("device_id", "temp-sensor-001")
+BASE_TEMPERATURE = config.get("base_temperature", 22.0)
+VARIANCE = config.get("variance", 0.5)
+READING_INTERVAL = config.get("reading_interval", 2)
+
+# MQTT
+BROKER = config.get("broker", "localhost")
+PORT = config.get("port", 1883)
+TOPIC = f"iot/sensors/{DEVICE_ID}/temperature"
 
 
 def generate_temperature(current_temp: float) -> float:
@@ -34,9 +38,32 @@ def generate_temperature(current_temp: float) -> float:
     return round(new_temp, 2)
 
 
+def on_connect(client, userdata, flags, rc):
+    """Callback for when client connects to broker
+
+    Args:
+        client: The MQTT client instance
+        userdata: The private user data
+        flags: Response flags sent by the broker
+        rc: The connection result
+    """
+    
+    if rc == 0:
+        print(f"Connected to MQTT Broker at {BROKER}!")
+    else:
+        print(f"Failed to connect, return code {rc}")
+
+
 def main():
     print(f"starting IoT simulation for device: {DEVICE_ID}")
     print("Press Ctrl+C to stop the simulation.\n")
+    
+    # Initialize MQTT client
+    client = mqtt.Client()
+    client.on_connect = on_connect
+    client.connect(BROKER, PORT, 60)
+    
+    client.loop_start()  # Start the MQTT client loop in a separate thread
     
     current_temp = BASE_TEMPERATURE
     
@@ -59,13 +86,20 @@ def main():
             
             # Output data for transmission
             json_payload = json.dumps(payload)
-            print(f"Published: {json_payload}")
+            
+            client.publish(TOPIC, json_payload)
+            print(f"Published to {TOPIC}: {json_payload}")
             
             # Wait for next reading cycle
             time.sleep(READING_INTERVAL)
     
     except KeyboardInterrupt:
         print("\nSimulation stopped by user.")
+    
+    finally:
+        client.loop_stop()  # Stop the MQTT client loop
+        client.disconnect()  # Disconnect from the broker
+        print("Disconnected from MQTT Broker.")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,12 @@
+{
+    "sensor": {
+        "device_id": "temp-sensor-001",
+        "base_temperature": 22.0,
+        "variance": 0.5,
+        "reading_interval": 2
+    },
+    "mqtt": {
+        "broker": "test.mosquitto.org",
+        "port": 1883
+    }
+}
