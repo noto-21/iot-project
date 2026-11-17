@@ -96,9 +96,10 @@ def main():
     client.connect(BROKER, PORT, 60)
     client.loop_start()  # Start the MQTT client loop in a separate thread
     
-    print("Connecting to MQTT Broker...")
-    while not is_connected:
-        time.sleep(0.1)  # Wait for connection to establish
+    if not is_connected:
+        print("Connecting to MQTT Broker...")
+        while not is_connected:
+            time.sleep(0.1)  # Wait for connection to establish
     
     current_temp = BASE_TEMPERATURE
     
