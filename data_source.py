@@ -7,7 +7,9 @@ import time
 import random
 import json
 from datetime import datetime, timezone
+from pprint import pp
 import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
 
 
 # Config
@@ -18,15 +20,24 @@ with open(
 ) as config_file:
     config = json.load(config_file)
 
-DEVICE_ID = config.get("device_id", "temp-sensor-001")
-BASE_TEMPERATURE = config.get("base_temperature", 22.0)
-VARIANCE = config.get("variance", 0.5)
-READING_INTERVAL = config.get("reading_interval", 2)
+# Get configs
+sensor_config = config.get("sensor", {})
+mqtt_config = config.get("mqtt", {})
+
+DEVICE_ID = sensor_config.get("device_id", "temp-sensor-001")
+BASE_TEMPERATURE = sensor_config.get("base_temperature", 22.0)
+VARIANCE = sensor_config.get("variance", 0.5)
+READING_INTERVAL = sensor_config.get("reading_interval", 2)
 
 # MQTT
-BROKER = config.get("broker", "localhost")
-PORT = config.get("port", 1883)
+BROKER = mqtt_config.get("broker", "localhost")
+PORT = mqtt_config.get("port", 1883)
 TOPIC = f"iot/sensors/{DEVICE_ID}/temperature"
+USERNAME = mqtt_config.get("username", None)
+PASSWORD = mqtt_config.get("password", None)
+
+
+is_connected = False
 
 
 def generate_temperature(current_temp: float) -> float:
@@ -46,16 +57,19 @@ def generate_temperature(current_temp: float) -> float:
     return round(new_temp, 2)
 
 
-def on_connect(client, userdata, flags, rc):
+def on_connect(client, userdata, flags, rc, properties):
     """
-    Callback for when client connects to broker
+    Callback for when client connects to broker.
+    Updated for Paho MQTT v2.0 to include properties parameter.
 
     Args:
         client: The MQTT client instance
         userdata: The private user data
         flags: Response flags sent by the broker
         rc: The connection result
+        properties: MQTT v5.0 properties
     """
+    global is_connected
     
     if rc == 0:
         print(f"Connected to MQTT Broker at {BROKER}!")
@@ -67,15 +81,23 @@ def main():
     """
     Generate sensor data and publish using MQTT
     """
-    print(f"starting IoT simulation for device: {DEVICE_ID}")
+    print(f"Starting IoT simulation for device: {DEVICE_ID}")
     print("Press Ctrl+C to stop the simulation.\n")
     
     # Initialize MQTT client
-    client = mqtt.Client()
-    client.on_connect = on_connect
-    client.connect(BROKER, PORT, 60)
+    client = mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2)
     
+    if USERNAME and PASSWORD:
+        client.username_pw_set(USERNAME, PASSWORD)
+    
+    client.on_connect = on_connect
+
+    client.connect(BROKER, PORT, 60)
     client.loop_start()  # Start the MQTT client loop in a separate thread
+    
+    print("Connecting to MQTT Broker...")
+    while not is_connected:
+        time.sleep(0.1)  # Wait for connection to establish
     
     current_temp = BASE_TEMPERATURE
     
@@ -93,14 +115,18 @@ def main():
                     "temperature": current_temp,
                     "units": "C"
                 },
-                "status": "inactive"
+                "status": "inactive" if current_temp is None 
+                    or timestamp is None 
+                    or DEVICE_ID is None
+                    else "active"
             }
             
             # Output data for transmission
             json_payload = json.dumps(payload)
             
             client.publish(TOPIC, json_payload)
-            print(f"Published to {TOPIC}: {json_payload}")
+            print(f"Published to {TOPIC}:")
+            pp(payload, indent=4)
             
             # Wait for next reading cycle
             time.sleep(READING_INTERVAL)

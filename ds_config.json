@@ -6,7 +6,9 @@
         "reading_interval": 2
     },
     "mqtt": {
-        "broker": "test.mosquitto.org",
-        "port": 1883
+        "broker": "localhost",
+        "port": 1883,
+        "username": "iot_project",
+        "password": "iot2026"
     }
 }
