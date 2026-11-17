@@ -73,6 +73,7 @@ def on_connect(client, userdata, flags, rc, properties):
     
     if rc == 0:
         print(f"Connected to MQTT Broker at {BROKER}!")
+        is_connected = True
     else:
         print(f"Failed to connect, return code {rc}")
 
