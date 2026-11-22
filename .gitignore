@@ -220,3 +220,8 @@ __marimo__/
 .streamlit/secrets.toml
 
 *.sh
+
+# Local backend development database and secrets
+*.sqlite3
+*.sqlite3-*
+.env
