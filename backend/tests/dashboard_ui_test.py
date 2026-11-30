@@ -105,6 +105,7 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("raw model", str(inspector))
         self.assertIn("alert: anomaly", str(inspector))
         self.assertIn("28.00", str(inspector))
+        self.assertNotIn("room-cycles-isolation-forest", str(inspector))
         self.assertEqual(list(figure.data[-1].y), [28.0])
         self.assertEqual(figure.data[-1].mode, "markers")
 

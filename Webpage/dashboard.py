@@ -77,15 +77,6 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
                 fontWeight="bold",
                 fontFamily="system-ui, sans-serif",
             ),
-            # Device ID subtitle
-            svg.Text(
-                device_id,
-                x=x + 10,
-                y=y + 54,
-                fill="#94a3b8",
-                fontSize="10",
-                fontFamily="monospace",
-            ),
             # Live Temperature Readout
             svg.Text(
                 f"{value:.1f}°c" if value is not None else "waiting",
@@ -94,15 +85,6 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
                 fill="#ffffff",
                 fontSize="28",
                 fontWeight="bold",
-                fontFamily="system-ui, sans-serif",
-            ),
-            # Target Setpoint
-            svg.Text(
-                f"reference: {room['target']:.1f}°c",
-                x=x + 18,
-                y=y + h - 18,
-                fill="#cbd5e1",
-                fontSize="13",
                 fontFamily="system-ui, sans-serif",
             ),
             # Status Badge (OPTIMAL / HOT WARNING / COLD WARNING)
@@ -171,7 +153,7 @@ app.layout = html.Div(
                 dcc.Graph(id="history-chart", config={"displayModeBar": False}),
             ]
         ),
-        panel([html.H2("stored alerts"), html.Div(id="alert-list")]),
+        panel([html.H2("recent alerts"), html.Div(id="alert-list")]),
     ],
 )
 
@@ -234,19 +216,15 @@ def render_data(data, selected_id):
     )
     history = row.get("history", [])
     values = [point["temperature_c"] for point in history]
-    age = row.get("age_seconds")
 
     # keep the room inspector focused on temperature, alerts and sensor freshness.
     inspector = [
         html.H2(selected["name"]),
-        html.Code(selected_id),
         html.Div(f"{value:.1f}°c" if value is not None else "waiting", className="temperature"),
         html.Div(
             "alert: " + prediction, className="badge anomaly" if row.get("is_anomaly") else "badge"
         ),
-        html.P("temperature status: " + row.get("status", "unavailable")),
         html.P("sensor: " + ("fresh" if row.get("fresh") else "stale / unavailable")),
-        html.P(f"last measured {age}s ago" if age is not None else "no stored measurement"),
         html.P(
             f"recent average: {mean(values):.2f}°c ({len(values)} readings)"
             if values
@@ -304,14 +282,9 @@ def render_data(data, selected_id):
     table = (
         html.Table(
             [
-                html.Thead(
-                    html.Tr([html.Th(x) for x in ("time (utc)", "room", "type", "details")])
-                ),
+                html.Thead(html.Tr([html.Th(x) for x in ("time (utc)", "room", "type")])),
                 html.Tbody(
-                    [
-                        html.Tr([html.Td(a[key]) for key in ("time", "room", "type", "message")])
-                        for a in alerts
-                    ]
+                    [html.Tr([html.Td(a[key]) for key in ("time", "room", "type")]) for a in alerts]
                 ),
             ]
         )
