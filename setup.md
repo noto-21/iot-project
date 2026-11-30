@@ -1,37 +1,27 @@
 # setup
 
-## quick start on windows
+## 1. one-command startup on windows
 
-from the project folder, install once:
-
-```powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-configure the private `.env` settings below once. then every time you want to run:
+install 64-bit python 3.13 once. fill in the root `.env` settings described below, then run this from the project folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\start_live.ps1
 ```
 
-this process-only execution policy permits the launcher without changing your permanent policy. no activation command is needed. one terminal runs the four sensors and starts the backend services. stop with ctrl+c or close the window.
+the launcher creates `.venv` if needed, installs runtime dependencies, checks configuration and the saved model, then starts the api on port 8060, dashboard on port 8053, subscriber and simulation. later starts skip installation unless requirements change or packages are missing. no activation or separate install command is needed.
 
-## 1. install
+if `.env` is missing, the launcher creates it from `.env.example` and stops so you can fill in the private values. it never overwrites an existing `.env`. python installation, cloud accounts and existing database provisioning remain prerequisites; the launcher does not create cloud accounts or change database permissions.
 
-use windows, powershell and 64-bit python 3.13. the single-window launcher uses windows process management. run these commands from the project root:
+one terminal displays the four sensor outputs. ctrl+c or closing the terminal stops the services. the execution policy option applies only to that powershell process. to prepare and check settings without starting services, add `-SetupOnly`.
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -m pip check
-```
+## what you need
 
-root `requirements.txt` installs the publisher, subscriber, api, postgres driver, isolation forest dependencies and dashboard. the saved model uses the pinned versions in `backend/ml/requirements-runtime.txt`; keep those versions together with its artifact.
-
-if powershell blocks activation, use `.\.venv\Scripts\python.exe` instead of `python` in the commands, or open a powershell session that permits local scripts under your machine's policy.
+- windows and 64-bit python 3.13 installed with its launcher or `python` available.
+- this repository checked out on branch `ali-ai`, with `certs/emqxsl-ca.crt` and the included model artifacts.
+- internet access to install packages and reach mqtt port 8883 and your postgres pooler port 5432.
+- private database login urls, mqtt credentials, and three distinct api tokens in `.env`.
+- an already provisioned cloud database and mqtt broker. no local postgres server, node.js or separate frontend installation is required for the live pipeline.
+- free local ports 8053 and 8060.
 
 ## 2. configure private settings
 
@@ -57,15 +47,17 @@ fill in these settings locally; do not replace an existing configured file:
 | `MQTT_BATCH_SECONDS` | ingestion batching delay, normally 1 |
 | `IOT_ANOMALY_MIN_DEVIATION_C` | room-baseline alert tolerance, normally 2 |
 
-api tokens can be generated locally without changing existing tokens:
+set `IOT_MODEL_ENABLED=true` for anomaly detection; `.env.example` leaves it disabled until you choose to enable the included trusted model.
+
+api tokens must be distinct; they are application tokens, not supabase api keys. you can generate missing tokens after the first launcher run has installed packages, without changing existing tokens:
 
 ```powershell
-python -B -m backend.api.setup_demo_access
+.\.venv\Scripts\python.exe -B -m backend.api.setup_demo_access
 ```
 
 this application connects directly to supabase postgres using psycopg. a supabase publishable key is not a database password. the read, write and diagnostic urls must use the corresponding database logins, not three copies of an owner login.
 
-for an existing configured cloud project, reuse its existing tables and role credentials. a new database needs the sql migrations in `supabase/migrations` applied in filename order and its restricted roles provisioned. the manual provisioning command is `python -B -m scripts.setup_database_security`; it requires `SUPABASE_ADMIN_DATABASE_URL`. this is a one-time setup step, not part of normal startup. installing python packages does not create cloud tables or mqtt accounts.
+for an existing configured cloud project, reuse its existing tables and role credentials. a new database needs the sql migrations in `supabase/migrations` applied in filename order and its restricted roles provisioned. the manual provisioning command is `.\.venv\Scripts\python.exe -B -m scripts.setup_database_security`; it requires `SUPABASE_ADMIN_DATABASE_URL`. this is a one-time setup step, not part of normal startup. installing python packages does not create cloud tables or mqtt accounts.
 
 ## 3. check the model and database
 
@@ -77,9 +69,11 @@ keep these included files together:
 run:
 
 ```powershell
-python -B -m backend.database.connection
-python -B -m backend.ml.model_test
+.\.venv\Scripts\python.exe -B -m backend.database.connection
+.\.venv\Scripts\python.exe -B -m backend.ml.model_test
 ```
+
+the restricted diagnostic login can report `public tables: none` because table visibility follows its permissions; that alone does not mean the application tables are missing.
 
 only load the project's trusted model artifact. live startup does not train a model or need the large training datasets.
 
@@ -88,10 +82,10 @@ only load the project's trusted model artifact. live startup does not train a mo
 the launcher uses `.venv\Scripts\python.exe` directly; activation is optional for startup:
 
 ```powershell
-.\scripts\start_live.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\start_live.ps1
 ```
 
-one terminal shows four labeled sensor outputs. the api, subscriber and dashboard run in the background. open [the dashboard](http://127.0.0.1:8053/) or [api documentation](http://127.0.0.1:8060/docs).
+one terminal shows four labeled sensor outputs. the api, subscriber and dashboard run in the background. open [the dashboard](http://127.0.0.1:8053/) in your local chrome or edge browser, or [api documentation](http://127.0.0.1:8060/docs).
 
 ctrl+c or closing this terminal stops its services. run the same command to restart. a second launcher is rejected while the first is running. close any older separately launched services before switching to this launcher.
 
@@ -102,10 +96,10 @@ backend logs are stored in `.runtime/api.log`, `.runtime/subscriber.log` and `.r
 ## 5. development checks
 
 ```powershell
-python -m pip install -r backend/requirements-dev.txt
-python -B -m ruff check backend Webpage scripts data_source.py
-python -B -m ruff format --check backend Webpage scripts data_source.py
-python -B -m unittest discover -s backend/tests -p '*_test.py' -q
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
+.\.venv\Scripts\python.exe -B -m ruff check backend Webpage scripts data_source.py
+.\.venv\Scripts\python.exe -B -m ruff format --check backend Webpage scripts data_source.py
+.\.venv\Scripts\python.exe -B -m unittest discover -s backend/tests -p '*_test.py' -q
 ```
 
 optional postgres and cloud-security tests require their explicit test settings; skipped optional tests do not verify the live cloud system. never point disposable-database tests at the application database.
@@ -113,9 +107,20 @@ optional postgres and cloud-security tests require their explicit test settings;
 notebooks and offline training are optional:
 
 ```powershell
-python -m pip install -r backend/ml/requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r backend/ml/requirements.txt
 ```
 
-historical daily summaries can be updated manually with `python -B -m backend.api.dashboard_batch`. daily scheduling and monthly model retraining are not installed by the launcher.
+historical daily summaries can be updated manually with `.\.venv\Scripts\python.exe -B -m backend.api.dashboard_batch`. daily scheduling and monthly model retraining are not installed by the launcher.
+
+## expected result and troubleshooting
+
+- the console prints `settings and runtime dependencies ready`, followed by the four service names and labeled sensor readings.
+- the dashboard shows `connected`, four fresh sensors, changing room temperatures and four history lines. a brief startup delay is normal while the model and cloud connections initialize.
+- the room patterns heat, cool and recover; quiet periods within the six-minute cycle are intentional.
+- `-SetupOnly` verifies installed imports, required settings and the saved artifact. it does not verify remote authentication or table permissions; the connectivity command and running pipeline verify those separately.
+- if the dashboard says backend unavailable, check `.runtime/api.log` and `.runtime/dashboard.log`. if readings are stale, check `.runtime/subscriber.log` and the publisher output. a successful installation alone does not prove cloud credentials work.
+- if startup reports missing settings, fill in only those keys in `.env` and rerun the same command. do not paste passwords into github or screenshots.
+- if ports are occupied, stop the older project launcher before restarting. the launcher does not stop unrelated applications.
+- with several teammates sharing the same four device ids and database, keep one publisher active. otherwise independent simulations mix readings for the same devices. use an isolated broker topic/device registry and database for independent full simulations; the default setup intentionally shares the same four devices.
 
 when several computers use the cloud broker, each subscriber defaults to a hostname-based mqtt client id. set a distinct `MQTT_CLIENT_ID` if computers share a hostname.
