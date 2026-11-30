@@ -263,6 +263,8 @@ def refresh_data(_, previous=None):
     finally:
         POLL_LOCK.release()
 
+    if data.get("live_available") and data.get("stale"):
+        return data, "live mqtt connected · historical storage delayed"
     if data.get("stale"):
         return (
             data,
@@ -392,6 +394,9 @@ def render_data(data, selected_id):
             ],
         ),
     ]
+
+    if row.get("storage_status") == "pending_cloud":
+        inspector.append(html.P("live reading · queued for cloud storage", className="muted"))
 
     # house averages and alert counts use fresh stored readings only.
     fresh = [r for r in available.values() if r.get("fresh") and r.get("temperature_c") is not None]

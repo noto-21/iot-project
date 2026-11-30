@@ -43,7 +43,7 @@ def snapshot():
             # fetch recent history per device so a busy sensor cannot hide another's readings.
             history = recent.get(row["device_id"], [])
             # old seeded sensors still show their last known value and a stale status.
-            history = history[-48:] or [row]
+            history = history[-48:]
             age = max(0, int((now - datetime.fromisoformat(row["timestamp"])).total_seconds()))
             rooms.append(
                 {
@@ -54,6 +54,7 @@ def snapshot():
                     "age_seconds": age,
                     "fresh": age <= 120 and row["reported_status"] == "active",
                     "history": history,
+                    "storage_status": row.get("storage_status", "persisted"),
                     "prediction_status": row.get("prediction_status", "not_ready"),
                     "is_anomaly": row.get("is_anomaly"),
                     "anomaly_score": row.get("anomaly_score"),
@@ -75,6 +76,7 @@ def snapshot():
         "source": "cloud mqtt → supabase → dashboard api",
         "generated_at": batch["generated_at"],
         "stale": batch.get("stale", False),
+        "live_available": batch.get("live_available", False),
         "cache_age_seconds": batch.get("cache_age_seconds", 0),
         "model_name": "isolation forest"
         if any("isolation" in (r.get("model_version") or "") for r in latest)

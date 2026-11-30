@@ -1,18 +1,18 @@
-"""receive mqtt messages and commit batches after validation and feature preparation."""
+"""receive into a durable local queue; infer live and flush cloud batches independently."""
 
 # file flow:
-# receive mqtt -> validate each message -> prepare causal inputs -> infer -> commit storage
-# and baseline state -> acknowledge.
+# receive -> validate -> durable local handoff -> acknowledge; infer and write cloud batches
+# on independent workers.
 
 import json
 import logging
 import os
 import socket
+import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from queue import Empty, Full, Queue
-from threading import Event
+from queue import Empty
 from uuid import uuid4
 
 import paho.mqtt.client as mqtt
@@ -74,13 +74,18 @@ class Subscriber:
         # prevent the other valid messages in this batch from reaching storage.
         for message in messages:
             try:
-                payload = decode_payload(message["payload"])
-                if (
-                    self.allowed_devices is not None
-                    and payload.get("device_id") not in self.allowed_devices
-                ):
-                    raise ValueError("unregistered device")
-                reading = self.standardizer.normalize(payload, message["topic"])
+                if "normalized" in message:
+                    # the durable receiver already validated this internal envelope.
+                    reading = dict(message["normalized"])
+                else:
+                    payload = decode_payload(message["payload"])
+                    if (
+                        self.allowed_devices is not None
+                        and payload.get("device_id") not in self.allowed_devices
+                    ):
+                        raise ValueError("unregistered device")
+                    reading = self.standardizer.normalize(payload, message["topic"])
+
             except (ValueError, TypeError, KeyError, OverflowError):
                 # save a safe reason, not the complete exception or rejected payload.
                 # continue skips feature preparation for this invalid message only.
@@ -266,7 +271,7 @@ def main():
     config = json.loads((root / "ds_config.json").read_text())["mqtt"]
 
     # .env overrides allow cloud broker settings without editing noah's config file.
-    batch_size = int(os.getenv("MQTT_BATCH_SIZE", "20"))
+    batch_size = int(os.getenv("MQTT_BATCH_SIZE", "50"))
     batch_seconds = float(os.getenv("MQTT_BATCH_SECONDS", "5"))
 
     if not 1 <= batch_size <= 1000 or not 0 < batch_seconds <= 60:
@@ -274,24 +279,21 @@ def main():
             "batch size must be 1..1000 and interval must be greater than 0 and at most 60 seconds"
         )
 
-    # step 2: verify storage before we accept messages that need to be saved.
-    database = Subscriber()
-    # fail before accepting traffic if storage/schema is not ready.
-    try:
-        database.reader.health()
-    except StorageUnavailable:
-        logging.error(
-            "supabase is not ready; check connection settings and apply the processing migration"
-        )
-        return 1
+    # cloud outages must not stop reception, live inference or the local durable queue.
+    from backend.ingestion.adaptive_batch import AdaptiveBatch
 
-    # inbox holds arrivals; stopping is a thread-safe signal shared by callbacks and worker.
-    inbox, stopping = Queue(maxsize=1000), Event()
+    runtime = AdaptiveBatch(
+        capacity=100,
+        batch_size=min(batch_size, 50),
+        flush_seconds=batch_seconds,
+        ttl=60,
+    )
+    stopping = runtime.stopping
 
     # step 3: configure mqtt connection behaviour and acknowledgement control.
     # clean_session=False requests a persistent broker session for this stable client id.
     # manual_ack=True lets our worker decide when processing is safely complete.
-    # neither setting upgrades the qos 0 messages currently published by noah's script.
+    # the publisher requests qos 1; acknowledgement follows durable local acceptance.
     client = mqtt.Client(
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
         # separate computers must not disconnect one another from the cloud broker.
@@ -324,24 +326,19 @@ def main():
             logging.error("mqtt connection refused")
 
     def on_message(client, userdata, message):
-        logging.info(
-            "mqtt received: topic=%s bytes=%s; queued for validation and standardization",
-            message.topic,
-            len(message.payload),
-        )
-        # keep network callbacks quick; validation and storage run in the worker.
         if stopping.is_set():
-            # do not acknowledge additional qos 1 arrivals during shutdown.
             return
-
         try:
-            inbox.put_nowait((envelope(message.payload, message.topic), message.mid, message.qos))
-        except Full:
-            # bounded memory is intentional. qos 1 can be redelivered by the broker;
-            # qos 0 can be lost because this queue is not a durable on-disk spool.
-            logging.error("input queue full; disconnecting without acknowledging this message")
+            accepted = runtime.receive(message.payload, message.topic)
+        except (OSError, RuntimeError, sqlite3.Error) as error:
+            # local storage errors are not successful handoffs. leave the broker message unacked.
+            logging.error("local handoff unavailable: %s", type(error).__name__)
             stopping.set()
             client.disconnect()
+            return
+        if accepted and message.qos >= 1:
+            # acknowledgement now means durably accepted locally, not confirmed in supabase.
+            client.ack(message.mid, message.qos)
 
     # assigning the functions tells paho to call them when those events occur.
     client.on_connect = on_connect
@@ -351,24 +348,18 @@ def main():
     client.connect(os.getenv("MQTT_HOST", config.get("broker", "localhost")), port, 60)
     client.loop_start()
 
-    # start the worker only after the network loop is running.
-    pending = []
-
-    # step 6: run batch processing on the main thread until shutdown.
+    # live inference and cloud batches run independently of mqtt callbacks.
+    runtime.start()
     try:
-        success = run_worker(client, database, inbox, stopping, batch_size, batch_seconds, pending)
+        while not stopping.wait(0.2):
+            pass
     except KeyboardInterrupt:
-        # ctrl+c requests a graceful stop; reuse pending so the current batch is not forgotten.
-        stopping.set()
-        logging.info("stopping; flushing queued messages")
-        success = run_worker(client, database, inbox, stopping, batch_size, batch_seconds, pending)
+        logging.info("stopping; pending readings remain in the durable local spool")
     finally:
-        # always close network resources, whether shutdown was normal or interrupted.
         client.disconnect()
         client.loop_stop()
-
-    # a nonzero exit code lets the terminal or a supervisor detect an unsuccessful shutdown.
-    return 0 if success else 1
+        runtime.close()
+    return 0
 
 
 if __name__ == "__main__":

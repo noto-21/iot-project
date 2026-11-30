@@ -15,8 +15,9 @@ from backend.database.connection import StorageUnavailable
 class SnapshotQueue:
     """one worker, one pending refresh, one shared last-successful snapshot."""
 
-    def __init__(self, store, interval=5, initial_wait=10):
+    def __init__(self, store, interval=5, initial_wait=10, live_reader=None):
         self.store = store
+        self.live_reader = live_reader
         self.interval = interval
         self.initial_wait = initial_wait
         self.jobs = Queue(maxsize=1)
@@ -32,6 +33,8 @@ class SnapshotQueue:
         self.failed = False
 
     def get(self):
+        live = self.live_reader() if self.live_reader else []
+
         # browser tabs share this queue; repeated polls never add more work.
         with self.lock:
             if self.stopping.is_set():
@@ -50,20 +53,40 @@ class SnapshotQueue:
             first_read = self.data is None
 
         # only the first visitor waits; later visitors immediately receive cached data.
-        if first_read:
+        if first_read and not live:
             self.ready.wait(self.initial_wait)
 
         with self.lock:
-            if self.data is None:
+            if self.data is None and not live:
                 raise HTTPException(503, "dashboard snapshot not ready; retry shortly")
 
-            age = max(0, int(monotonic() - self.updated))
-            return dict(
-                self.data,
+            age = max(0, int(monotonic() - self.updated)) if self.data else None
+            data = dict(
+                self.data
+                or dict(
+                    latest=[], histories={}, alerts=[], alerts_updated_at=None, generated_at=None
+                ),
                 cache_age_seconds=age,
-                stale=self.failed or age > self.interval * 2,
+                stale=self.failed or age is None or age > self.interval * 2,
                 refreshing=self.pending,
             )
+
+        # local live data is independent of delayed cloud history. never invent a reading.
+        latest = {row["device_id"]: dict(row, storage_status="persisted") for row in data["latest"]}
+        now = datetime.now(timezone.utc)
+        live_available = False
+        for row in live:
+            age_seconds = (now - datetime.fromisoformat(row["timestamp"])).total_seconds()
+            live_available |= 0 <= age_seconds <= 120
+            existing = latest.get(row["device_id"])
+            if existing is None or row["timestamp"] > existing["timestamp"]:
+                latest[row["device_id"]] = dict(row, storage_status="pending_cloud")
+        data["latest"] = list(latest.values())
+        data["live_available"] = live_available
+        data["history_updated_at"] = data["generated_at"]
+        if live_available:
+            data["generated_at"] = max(row["received_at"] for row in live)
+        return data
 
     def _run(self):
         while not self.stopping.is_set():

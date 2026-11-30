@@ -16,10 +16,18 @@ from backend.database.table_models import DailySummary, IngestionEvent, Reading
 class DatabaseWrite:
     """commit readings, linked alerts, and operational events atomically."""
 
+    def __init__(self, statement_timeout_seconds=None):
+        self.statement_timeout_seconds = statement_timeout_seconds
+
+    def session(self):
+        if self.statement_timeout_seconds is None:
+            return database_session("write")
+        return database_session("write", statement_timeout_seconds=self.statement_timeout_seconds)
+
     def write_daily_summary(self, day_utc, report):
         """update only the historical summary; leave all original sensor readings intact."""
         summary = DailySummary(day_utc=day_utc, report=report)
-        with database_session("write") as connection:
+        with self.session() as connection:
             connection.execute(
                 "insert into backend_internal.daily_summaries(day_utc,report) values (%s,%s) "
                 "on conflict (day_utc) do update set report=excluded.report,updated_at=now()",
@@ -61,7 +69,7 @@ class DatabaseWrite:
         outcomes, alerts, links = [], [], []
 
         # executemany pipelines each phase; one commit still covers the entire batch.
-        with database_session("write") as connection:
+        with self.session() as connection:
             with connection.cursor() as cursor:
                 devices = {
                     record.device_id: reading.get("_room_name") for reading, record in records

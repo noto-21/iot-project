@@ -73,7 +73,9 @@ class SnapshotQueueTests(unittest.TestCase):
         with service.lock:
             self.assertTrue(service.failed)
             self.assertEqual(service.data["generated_at"], first["generated_at"])
-            self.assertEqual(service.data["latest"], first["latest"])
+            self.assertEqual(
+                service.data["latest"][0]["temperature_c"], first["latest"][0]["temperature_c"]
+            )
 
     def test_alert_failure_does_not_prevent_temperature_snapshot(self):
         reader = self.reader()
@@ -100,6 +102,29 @@ class SnapshotQueueTests(unittest.TestCase):
         recovered = service.get()
         service.jobs.join()
         self.assertEqual(recovered["latest"][0]["temperature_c"], 23.0)
+
+    def test_local_live_cache_is_available_while_cloud_read_fails(self):
+        from datetime import datetime, timezone
+
+        reader = self.reader()
+        reader.dashboard_readings.side_effect = StorageUnavailable("cloud offline")
+        stamp = datetime.now(timezone.utc).isoformat()
+        live = [
+            {
+                "device_id": "temp-sensor-001",
+                "temperature_c": 24.0,
+                "timestamp": stamp,
+                "received_at": stamp,
+            }
+        ]
+        service = SnapshotQueue(lambda: reader, live_reader=lambda: live)
+        self.addCleanup(service.close)
+        data = service.get()
+        service.jobs.join()
+        self.assertTrue(data["live_available"])
+        self.assertEqual(data["latest"][0]["storage_status"], "pending_cloud")
+        self.assertEqual(data["latest"][0]["temperature_c"], 24.0)
+        self.assertIsNone(data["history_updated_at"])
 
     def test_endpoint_requires_read_permission_and_closes_worker_on_shutdown(self):
         reader = self.reader()

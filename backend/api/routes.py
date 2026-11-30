@@ -16,6 +16,7 @@ from backend.api.dashboard_snapshot import build_router as snapshot_router
 from backend.api.dashboard_stream import build_router as stream_router
 from backend.database.connection import StorageUnavailable
 from backend.database.database_read import DatabaseRead as Database
+from backend.ingestion.local_spool import read_live
 
 # sami calls these http routes; they read stored data, not the mqtt stream.
 # the app factory accepts a test repository so checks never need cloud credentials.
@@ -76,7 +77,7 @@ def create_app(
         return store().readings(device_id, utc(start), utc(end))
 
     # one shared refresh queue protects postgres from repeated browser polls.
-    app.state.snapshots = SnapshotQueue(store)
+    app.state.snapshots = SnapshotQueue(store, live_reader=read_live if database is None else None)
     app.include_router(snapshot_router(app.state.snapshots))
 
     # both groups share the same repository and authentication dependencies.

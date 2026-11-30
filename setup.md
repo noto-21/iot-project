@@ -124,3 +124,25 @@ historical daily summaries can be updated manually with `.\.venv\Scripts\python.
 - with several teammates sharing the same four device ids and database, keep one publisher active. otherwise independent simulations mix readings for the same devices. use an isolated broker topic/device registry and database for independent full simulations; the default setup intentionally shares the same four devices.
 
 when several computers use the cloud broker, each subscriber defaults to a hostname-based mqtt client id. set a distinct `MQTT_CLIENT_ID` if computers share a hostname.
+
+## time-bounded subscriber batches
+
+mqtt reception and live display do not wait for supabase. validated measurements are durably saved in `.runtime/subscriber_spool.sqlite3` before acknowledgement. a local inference worker uses bounded recent context; a separate cloud writer handles persistence.
+
+| setting | value |
+| --- | --- |
+| memory wake-up queue | 100 slots |
+| maximum cloud batch | 50 readings |
+| cloud flush interval | 5 seconds; `MQTT_BATCH_SECONDS` overrides it |
+| normal-reading ttl | 60 seconds from original queue entry |
+| cloud write statement timeout | 3 seconds per statement, not a total transaction deadline |
+| cloud retry backoff | 1, 2, 4, 8, 16, then at most 30 seconds |
+| browser refresh | 2 seconds |
+| cloud history refresh | queued, at most once per 5 seconds |
+| cloud alert history refresh | 30 seconds |
+
+only a scored normal reading within normal temperature thresholds can expire or be evicted. anomalies, threshold warnings and unknown readings are protected in the durable spill queue. disk usage can therefore exceed 100 records; the limit bounds memory and disposable normal backlog, not protected durable storage.
+
+retries retain original timestamps. counters for expired normals, normal overflow, durable overflow and database errors are logged periodically in `.runtime/subscriber.log`. deliberate normal-data loss can leave gaps in historical training data. adaptive publisher control (algorithm c) is not implemented; generation still follows the requested room patterns.
+
+the dashboard labels live readings as queued for cloud storage until a historical snapshot confirms persistence. cached cloud history is not represented as current cloud data. the sqlite spool and its journal files must be retained through restarts; deleting them can lose measurements that mqtt already acknowledged. this local durability does not protect against laptop disk failure.

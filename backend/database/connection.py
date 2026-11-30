@@ -102,8 +102,12 @@ def failure_details(error: psycopg.Error) -> tuple[str, str, str]:
 
 # settings -> parse -> connect -> configure transaction -> caller sql -> commit/close.
 @contextmanager
-def connect(access: str = "diagnostic") -> Iterator[psycopg.Connection]:
+def connect(
+    access: str = "diagnostic", statement_timeout_seconds: int | None = None
+) -> Iterator[psycopg.Connection]:
     """open a tls connection; commit on success and roll back on error."""
+    if statement_timeout_seconds is not None and not 1 <= statement_timeout_seconds <= 15:
+        raise ValueError("statement timeout must be 1..15 seconds")
     env_path = Path(__file__).resolve().parents[2] / ".env"
     # existing environment settings take priority over the local file.
     load_dotenv(env_path, override=False)
@@ -159,9 +163,12 @@ def connect(access: str = "diagnostic") -> Iterator[psycopg.Connection]:
             if access != "write":
                 connection.execute("set transaction read only")
             # this limits each statement, not the total batch duration.
-            connection.execute("set local statement_timeout = '15s'")
+            timeout = statement_timeout_seconds or 15
+            connection.execute(f"set local statement_timeout = '{timeout}s'")
             logger.info(
-                "transaction ready | read_only=%s | statement_timeout=15s", access != "write"
+                "transaction ready | read_only=%s | statement_timeout=%ss",
+                access != "write",
+                timeout,
             )
 
             # errors in the caller's with-block also pass through this handler.
@@ -187,11 +194,16 @@ def connect(access: str = "diagnostic") -> Iterator[psycopg.Connection]:
 
 
 @contextmanager
-def database_session(access="read"):
+def database_session(access="read", statement_timeout_seconds=None):
     # "yield" lends the connection to the caller's with-block.
     # leaving it successfully commits; an exception rolls back its transaction.
     try:
-        with connect(access) as connection:
+        session = (
+            connect(access)
+            if statement_timeout_seconds is None
+            else connect(access, statement_timeout_seconds=statement_timeout_seconds)
+        )
+        with session as connection:
             yield connection
     except (psycopg.Error, RuntimeError) as error:
         # replace driver errors because their text can contain connection details.
