@@ -1,1 +1,3 @@
-paho-mqtt==2.2.0
+# complete live pipeline: mqtt, api, database, isolation forest and dashboard.
+-r backend/requirements.txt
+-r Webpage/requirements.txt

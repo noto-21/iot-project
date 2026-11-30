@@ -139,10 +139,15 @@ def publish_demo(publish, limit=None, seed=20261204):
             sent += 1
             if limit and sent >= limit:
                 return
-        print(
-            f"demo {elapsed:.1f}s: bedroom {demo_values(elapsed, seed)['temp-sensor-002']:.2f} c; kitchen {demo_values(elapsed, seed)['temp-sensor-003']:.2f} c; basement {demo_values(elapsed, seed)['temp-sensor-004']:.2f} c; living room stays normal",
-            flush=True,
-        )
+        # one clearly labeled output row per sensor in the shared terminal.
+        values = demo_values(elapsed, seed)
+        for device, room in (
+            ("temp-sensor-001", "living room"),
+            ("temp-sensor-002", "bedroom"),
+            ("temp-sensor-003", "kitchen"),
+            ("temp-sensor-004", "basement"),
+        ):
+            print(f"[{room}] {device}: {values[device]:.2f} c", flush=True)
         tick += 1
         # avoid catch-up bursts after sleep or a slow broker.
         if time.monotonic() > start + tick * 2 + 2:

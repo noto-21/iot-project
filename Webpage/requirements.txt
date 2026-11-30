@@ -2,3 +2,6 @@ dash==4.5.2
 dash-svg==0.0.12
 httpx>=0.27,<1
 python-dotenv>=1,<2
+
+# imported directly by the temperature history chart
+plotly==7.2.0
