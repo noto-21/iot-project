@@ -47,90 +47,103 @@ class DatabaseWrite:
 
     def write_batch(self, readings, events):
         """commit readings, threshold alerts, and counters together; rollback all on failure."""
-        outcomes = []
-        # one session surrounds the entire batch: partial writes must never be committed.
+        records = []
+        for reading in readings:
+            record = Reading.model_validate(
+                {
+                    key: value
+                    for key, value in reading.items()
+                    if key not in {"_event_id", "_room_name"}
+                }
+            )
+            records.append((reading, record))
+        validated_events = [IngestionEvent.model_validate(event) for event in events]
+        outcomes, alerts, links = [], [], []
+
+        # executemany pipelines each phase; one commit still covers the entire batch.
         with database_session("write") as connection:
-            for reading in readings:
-                # the standardizer already performed the schema mapping and prediction merge.
-                # validate that shape, but never normalize again or replace the supplied result.
-                record = Reading.model_validate(
-                    {
-                        key: value
-                        for key, value in reading.items()
-                        if key not in {"_event_id", "_room_name"}
-                    }
-                )
-                processing = record.processing
-                temperature_status = processing["temperature_status"]
-                # step 1: register new ids without changing an existing room assignment.
-                connection.execute(
-                    "insert into public.devices(device_id,room_name) values (%s,%s) "
-                    "on conflict (device_id) do nothing",
-                    (record.device_id, reading.get("_room_name")),
-                )
-                # step 2: let postgres enforce uniqueness on device_id + measured_at.
-                # a duplicate returns no id and must not generate another threshold alert.
-                # Jsonb adapts python dictionaries/lists to postgres jsonb values.
-                result = connection.execute(
-                    "insert into public.readings "
-                    "(id,device_id,measured_at,received_at,temperature_c,reported_status,"
-                    "raw_payload,quality_flags,processing) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                    "on conflict (device_id,measured_at) do nothing returning id",
-                    (
-                        record.id,
-                        record.device_id,
-                        record.measured_at,
-                        record.received_at,
-                        record.temperature_c,
-                        record.reported_status,
-                        Jsonb(record.raw_payload),
-                        Jsonb(record.quality_flags),
-                        Jsonb(processing),
-                    ),
-                ).fetchone()
-                outcome = "accepted" if result else "duplicate"
-                outcomes.append(outcome)
-                alert_types = [temperature_status] if temperature_status != "normal" else []
-                prediction = processing.get("prediction") or {}
-                if prediction.get("status") == "scored" and prediction.get("is_anomaly") is True:
-                    alert_types.append("anomaly")
-                for alert_type in alert_types if result else []:
-                    # rules and actual model alerts share the same evidence transaction.
-                    alert_id = uuid4()
-                    # step 3: store the event itself before linking its evidence reading.
-                    connection.execute(
-                        "insert into public.alerts(id,alert_type,message,created_at) values (%s,%s,%s,%s)",
-                        (
-                            alert_id,
-                            alert_type,
+            with connection.cursor() as cursor:
+                devices = {
+                    record.device_id: reading.get("_room_name") for reading, record in records
+                }
+                if devices:
+                    cursor.executemany(
+                        "insert into public.devices(device_id,room_name) values (%s,%s) "
+                        "on conflict (device_id) do nothing",
+                        list(devices.items()),
+                    )
+                if records:
+                    cursor.executemany(
+                        "insert into public.readings "
+                        "(id,device_id,measured_at,received_at,temperature_c,reported_status,"
+                        "raw_payload,quality_flags,processing) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                        "on conflict (device_id,measured_at) do nothing returning id",
+                        [
                             (
+                                r.id,
+                                r.device_id,
+                                r.measured_at,
+                                r.received_at,
+                                r.temperature_c,
+                                r.reported_status,
+                                Jsonb(r.raw_payload),
+                                Jsonb(r.quality_flags),
+                                Jsonb(r.processing),
+                            )
+                            for _, r in records
+                        ],
+                        returning=True,
+                    )
+                    for reading, record in records:
+                        inserted = cursor.fetchone() is not None
+                        outcomes.append("accepted" if inserted else "duplicate")
+                        processing = record.processing
+                        prediction = processing.get("prediction") or {}
+                        types = (
+                            [processing["temperature_status"]]
+                            if processing["temperature_status"] != "normal"
+                            else []
+                        )
+                        if (
+                            prediction.get("status") == "scored"
+                            and prediction.get("is_anomaly") is True
+                        ):
+                            types.append("anomaly")
+                        for alert_type in types if inserted else []:
+                            alert_id = uuid4()
+                            message = (
                                 f"model anomaly: {prediction['model_version']}; policy={prediction.get('alert_policy_version', 'legacy')}"
                                 if alert_type == "anomaly"
                                 else f"{alert_type} threshold reading"
-                            ),
-                            record.measured_at,
-                        ),
+                            )
+                            alerts.append((alert_id, alert_type, message, record.measured_at))
+                            links.append((alert_id, record.id, record.measured_at))
+                        validated_events.append(
+                            IngestionEvent.model_validate(
+                                dict(
+                                    id=reading.get("_event_id") or str(uuid4()),
+                                    outcome=outcomes[-1],
+                                    received_at=record.received_at,
+                                    reason=None,
+                                )
+                            )
+                        )
+                        cursor.nextset()
+                if alerts:
+                    cursor.executemany(
+                        "insert into public.alerts(id,alert_type,message,created_at) values (%s,%s,%s,%s)",
+                        alerts,
                     )
-                    # partitioned readings have a composite key: id alone is insufficient.
-                    # alert_readings supports several readings per alert and vice versa.
-                    connection.execute(
+                    cursor.executemany(
                         "insert into public.alert_readings(alert_id,reading_id,measured_at) values (%s,%s,%s)",
-                        (alert_id, record.id, record.measured_at),
+                        links,
                     )
-                # step 4: record the accepted/duplicate outcome in the same transaction.
-                self._event(
-                    connection,
-                    {
-                        "id": reading.get("_event_id") or str(uuid4()),
-                        "outcome": outcome,
-                        "received_at": record.received_at,
-                        "reason": None,
-                    },
-                )
-            for event in events:
-                # invalid messages only contribute operational records, not sensor readings.
-                self._event(connection, event)
-        # this block runs after commit, so the subscriber can safely acknowledge the batch.
+                if validated_events:
+                    cursor.executemany(
+                        "insert into backend_internal.ingestion_events(id,outcome,received_at,reason) "
+                        "values (%s,%s,%s,%s) on conflict (id) do nothing",
+                        [(e.id, e.outcome, e.received_at, e.reason) for e in validated_events],
+                    )
         return {
             "outcomes": outcomes,
             "accepted": outcomes.count("accepted"),

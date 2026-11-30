@@ -6,8 +6,10 @@
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 
 import httpx
 from dotenv import load_dotenv
@@ -17,6 +19,31 @@ from backend.ingestion.devices import registered_devices
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env", override=False)
 API = "http://127.0.0.1:8060"
+ALERT_LOCK = Lock()
+ALERT_CACHE = {}  # recent alerts are secondary information, not part of the live sensor poll.
+
+
+def recent_alerts(client, now):
+    """refresh bounded alert history at most once per 30 seconds per api identity."""
+    token = os.environ["IOT_SAMI_TOKEN"]
+    with ALERT_LOCK:
+        cached = ALERT_CACHE.get(token)
+        if cached and monotonic() - cached["checked"] < 30:
+            return cached["items"], cached["updated_at"]
+        try:
+            response = client.get(
+                "/alerts",
+                params={"limit": 8, "start": (now - timedelta(minutes=10)).isoformat()},
+                timeout=5,
+            )
+            response.raise_for_status()
+            items = response.json()["items"]
+            updated_at = datetime.now(timezone.utc).isoformat()
+        except (httpx.HTTPError, KeyError, ValueError):
+            items = cached["items"] if cached else []
+            updated_at = cached["updated_at"] if cached else None
+        ALERT_CACHE[token] = dict(items=items, updated_at=updated_at, checked=monotonic())
+        return items, updated_at
 
 
 def snapshot():
@@ -30,20 +57,19 @@ def snapshot():
             response.raise_for_status()
             return response.json()
 
-        # independent read requests run together, so seven network waits do not
-        # accumulate into a ten-second dashboard refresh.
-        with ThreadPoolExecutor(max_workers=7) as pool:
+        # keep full-archive quality totals out of the two-second live poll.
+        with ThreadPoolExecutor(max_workers=6) as pool:
             latest_request = pool.submit(read, "/readings/latest")
-            quality_request = pool.submit(read, "/quality")
-            alerts_request = pool.submit(read, "/alerts", limit=20)
+            alerts_request = pool.submit(recent_alerts, client, now)
             histories = {
                 device: pool.submit(read, "/readings/recent", device_id=device, limit=48)
                 for device in registered_devices()
             }
             latest = latest_request.result()["items"]
-            quality = quality_request.result()
-            alerts = alerts_request.result()["items"]
+            alerts, alerts_updated_at = alerts_request.result()
             recent = {device: request.result()["items"] for device, request in histories.items()}
+
+        now = datetime.now(timezone.utc)
 
         # adapt saved prediction fields; this server does not make a second prediction.
         anomalies = {
@@ -115,8 +141,5 @@ def snapshot():
             }
             for item in alerts
         ],
-        "quality": {
-            key: quality[key]
-            for key in ("accepted", "rejected", "duplicates", "converted_readings")
-        },
+        "alerts_updated_at": alerts_updated_at,
     }

@@ -9,14 +9,17 @@ all sensor values, predictions and alerts come from supabase through the api.
 
 from datetime import datetime, timezone
 from statistics import mean
+from threading import Lock
 
 import dash_svg as svg
+import httpx
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from Webpage.data_client import snapshot
 
 app = Dash(__name__, title="home temperature")
+POLL_LOCK = Lock()
 COLD_THRESHOLD = 19.0
 HOT_THRESHOLD = 24.5
 INITIAL_ROOMS = {
@@ -34,6 +37,7 @@ def get_thermal_style(temp: float):
     if temp <= COLD_THRESHOLD:
         return "#2A86A1", "#3b82f6", "cold"
     return "#0f2922", "#10b981", "normal"
+
 
 def format_signed(value: float | None, unit: str = "°c") -> str:
     """format positive/negative deltas clearly (e.g., +2.40°c or -1.15°c)."""
@@ -66,12 +70,18 @@ def explain_anomaly(row: dict, temp: float | None) -> tuple[str, str]:
             details.append(f"trigger: {reason}.")
         if dev_base is not None:
             direction = "above" if dev_base >= 0 else "below"
-            details.append(f"reading is {abs(dev_base):.2f}°c {direction} this room's learned baseline.")
+            details.append(
+                f"reading is {abs(dev_base):.2f}°c {direction} this room's learned baseline."
+            )
         if dev_house is not None:
             direction = "warmer" if dev_house >= 0 else "cooler"
-            details.append(f"room is {abs(dev_house):.2f}°c {direction} than the rest of the house.")
+            details.append(
+                f"room is {abs(dev_house):.2f}°c {direction} than the rest of the house."
+            )
         if score is not None and threshold is not None:
-            details.append(f"isolation forest score ({score:.3f}) crossed threshold ({threshold:.3f}).")
+            details.append(
+                f"isolation forest score ({score:.3f}) crossed threshold ({threshold:.3f})."
+            )
         if not details:
             details.append(
                 "isolation forest flagged this reading as an unusual pattern compared to recent household trends."
@@ -103,13 +113,13 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
     fill, stroke, badge = (
         get_thermal_style(value) if value is not None else ("#17212d", "#64748b", "waiting")
     )
-    
-    if value >= HOT_THRESHOLD or value <= COLD_THRESHOLD:
-        fill, stroke, badge = get_thermal_style(value)
-    elif room.get("is_anomaly") is True:
-        fill, stroke, badge = "#401b35", "#f472b6", "anomaly"
+
+    if value is None:
+        fill, stroke, badge = "#17212d", "#64748b", "waiting"
     elif not room.get("fresh", False):
         fill, stroke, badge = "#17212d", "#64748b", "stale"
+    elif room.get("is_anomaly") is True:
+        fill, stroke, badge = "#401b35", "#f472b6", "anomaly"
 
     return svg.G(
         id=f"room-{device_id}",
@@ -209,7 +219,6 @@ app.layout = html.Div(
                 dcc.Graph(id="history-chart", config={"displayModeBar": False}),
             ]
         ),
-
         panel(
             [
                 html.H2("recent anomaly & threshold alerts"),
@@ -224,16 +233,37 @@ app.layout = html.Div(
     Output("rooms-store", "data"),
     Output("connection-status", "children"),
     Input("live-interval", "n_intervals"),
+    State("rooms-store", "data"),
     running=[(Output("live-interval", "disabled"), True, False)],
 )
-def refresh_data(_):
-    """poll the read api; keep secrets on this server and never simulate values in the ui."""
+def refresh_data(_, previous=None):
+    """keep the last snapshot on failure; share one active poll across browser tabs."""
+
+    if not POLL_LOCK.acquire(blocking=False):
+        return no_update, "refresh in progress; keeping previous readings"
+
     try:
         data = snapshot()
-    except Exception as exc:
-        print(f"[dashboard poll error] {type(exc).__name__}: {exc}")
-        return no_update, f"backend unavailable ({type(exc).__name__})"
-    return data, "connected · refreshed " + datetime.now(timezone.utc).strftime("%H:%M:%S utc")
+
+    except (httpx.HTTPError, KeyError, ValueError):
+        stamp = (previous or {}).get("generated_at")
+
+        if stamp:
+            age = max(
+                0, int((datetime.now(timezone.utc) - datetime.fromisoformat(stamp)).total_seconds())
+            )
+
+            return (
+                no_update,
+                f"backend unavailable · last successful refresh {age}s ago; readings may be stale",
+            )
+
+        return no_update, "backend unavailable · waiting for the first successful refresh"
+
+    finally:
+        POLL_LOCK.release()
+
+    return data, "connected · refreshed " + data["generated_at"][11:19] + " utc"
 
 
 @app.callback(
@@ -308,9 +338,7 @@ def render_data(data, selected_id):
     inspector = [
         html.H2(selected["name"]),
         html.Div(f"{value:.1f}°c" if value is not None else "waiting", className="temperature"),
-        html.Div(
-            "alert: " + prediction, className="badge anomaly" if is_anomaly else "badge"
-        ),
+        html.Div("alert: " + prediction, className="badge anomaly" if is_anomaly else "badge"),
         # Plain-English Anomaly Explanation Box
         html.Div(
             style={
@@ -425,7 +453,10 @@ def render_data(data, selected_id):
                     "fontSize": "13px",
                 },
                 children=[
-                    html.Span(f"[{a.get('time', '--:--:--')}] {a.get('room', 'unknown')}", style={"fontWeight": "600"}),
+                    html.Span(
+                        f"[{a.get('time', '--:--:--')}] {a.get('room', 'unknown')}",
+                        style={"fontWeight": "600"},
+                    ),
                     html.Span(a.get("message", ""), className="muted"),
                     html.Span(a.get("type", "alert"), className="badge anomaly"),
                 ],
@@ -433,9 +464,23 @@ def render_data(data, selected_id):
             for a in alerts[:8]
         ]
     else:
-        alerts_ui = [html.P("no recent alerts recorded — all rooms within expected patterns.", className="muted")]
+        alerts_ui = [
+            html.P(
+                "no recent alerts recorded — all rooms within expected patterns.", className="muted"
+            )
+        ]
 
+    updated_at = (data or {}).get("alerts_updated_at")
+    alerts_ui.append(
+        html.P(
+            "alert history last updated " + updated_at[11:19] + " utc; refreshes every 30 seconds"
+            if updated_at
+            else "alert history unavailable; live temperatures update independently",
+            className="muted",
+        )
+    )
     return floor, inspector, summary, figure, alerts_ui
+
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", debug=False, port=8053)

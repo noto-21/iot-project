@@ -32,9 +32,11 @@ class DatabaseRead:
         with database_session() as connection:
             with connection.cursor(row_factory=dict_row) as cursor:
                 cursor.execute(
-                    "select distinct on (r.device_id) r.*,d.room_name from public.readings r "
-                    "join public.devices d using(device_id) where r.device_id=any(%s) "
-                    "order by r.device_id,r.measured_at desc",
+                    # one backward index lookup per device, rather than sorting its archive.
+                    "select r.*,d.room_name from public.devices d "
+                    "cross join lateral (select * from public.readings "
+                    "where device_id=d.device_id order by measured_at desc limit 1) r "
+                    "where d.device_id=any(%s) order by d.device_id",
                     (list(registered_devices()),),
                 )
                 return [self.to_contract(row) for row in cursor.fetchall()]

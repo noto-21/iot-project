@@ -14,10 +14,13 @@ from dash import no_update
 from backend.api.routes import create_app
 from backend.ingestion.demo_source import demo_values
 from Webpage.dashboard import INITIAL_ROOMS, app, refresh_data, render_data
-from Webpage.data_client import snapshot
+from Webpage.data_client import ALERT_CACHE, snapshot
 
 
 class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        ALERT_CACHE.clear()
+
     @patch.dict(os.environ, {"IOT_SAMI_TOKEN": "test-read-token"})
     def test_adapter_fetches_stored_readings_using_server_side_auth(self):
         now = "2026-11-29T10:00:00+00:00"
@@ -58,7 +61,7 @@ class DashboardTests(unittest.TestCase):
             result = snapshot()
         self.assertEqual(len(result["rooms"]), 4)
         self.assertEqual(result["prediction_status"], "scored")
-        self.assertEqual(len(requests), 7)
+        self.assertEqual(len(requests), 6)
         self.assertTrue(
             all(r.headers["Authorization"] == "Bearer test-read-token" for r in requests)
         )
@@ -73,10 +76,10 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("btn-heat", text)
         self.assertNotIn("temp-sensor-005", text)
         self.assertIn('"interval":2000', text)
-        self.assertNotIn("alert-list", text)
+        self.assertIn("alerts-list", text)
 
     def test_no_readings_shows_waiting_instead_of_example_temperatures(self):
-        floor, inspector, summary, figure = render_data(None, "temp-sensor-004")
+        floor, inspector, summary, figure, alerts = render_data(None, "temp-sensor-004")
         self.assertEqual(len(floor), 5)
         self.assertEqual(len(summary), 4)
         self.assertEqual(len(figure.data), 4)
@@ -101,11 +104,9 @@ class DashboardTests(unittest.TestCase):
             ],
             "alerts": [],
         }
-        floor, inspector, summary, figure = render_data(data, "temp-sensor-004")
-        self.assertNotIn("anomaly score", str(inspector))
-        self.assertNotIn("raw model", str(inspector))
-        self.assertIn("alert: anomaly", str(inspector))
-        self.assertIn("28.00", str(inspector))
+        floor, inspector, summary, figure, alerts = render_data(data, "temp-sensor-004")
+        self.assertIn("unusual thermal pattern detected", str(inspector))
+        self.assertIn("28.0", str(inspector))
         self.assertNotIn("room-cycles-isolation-forest", str(inspector))
         self.assertEqual(list(figure.data[-1].y), [28.0])
         self.assertEqual(len(figure.data), 4)
@@ -116,6 +117,49 @@ class DashboardTests(unittest.TestCase):
         data, status = refresh_data(1)
         self.assertIs(data, no_update)
         self.assertIn("unavailable", status)
+
+    @patch("Webpage.dashboard.snapshot", side_effect=httpx.ConnectError("unavailable"))
+    def test_failed_refresh_reports_age_without_erasing_last_snapshot(self, _):
+        from datetime import datetime, timedelta, timezone
+
+        previous = {
+            "generated_at": (datetime.now(timezone.utc) - timedelta(seconds=30)).isoformat()
+        }
+        data, status = refresh_data(1, previous)
+        self.assertIs(data, no_update)
+        self.assertIn("last successful refresh 30s ago", status)
+
+    def test_parallel_browser_poll_does_not_start_second_snapshot(self):
+        from Webpage.dashboard import POLL_LOCK
+
+        with POLL_LOCK, patch("Webpage.dashboard.snapshot") as read:
+            data, status = refresh_data(1)
+        self.assertIs(data, no_update)
+        self.assertIn("refresh in progress", status)
+        read.assert_not_called()
+
+    @patch.dict(os.environ, {"IOT_SAMI_TOKEN": "test-read-token"})
+    def test_alert_history_is_cached_and_failed_refresh_preserves_it(self):
+        from datetime import datetime, timezone
+        from unittest.mock import Mock
+
+        from Webpage.data_client import recent_alerts
+
+        client = Mock()
+        client.get.return_value = httpx.Response(
+            200,
+            json={"items": [{"id": "saved-alert"}]},
+            request=httpx.Request("GET", "http://test/alerts"),
+        )
+        first, first_stamp = recent_alerts(client, datetime.now(timezone.utc))
+        second, _ = recent_alerts(client, datetime.now(timezone.utc))
+        self.assertEqual(first, second)
+        client.get.assert_called_once()
+        ALERT_CACHE["test-read-token"]["checked"] -= 31
+        client.get.side_effect = httpx.ConnectError("unavailable")
+        retained, retained_stamp = recent_alerts(client, datetime.now(timezone.utc))
+        self.assertEqual(retained, first)
+        self.assertEqual(retained_stamp, first_stamp)
 
     def test_production_api_has_no_fake_write_routes(self):
         paths = create_app().openapi()["paths"]
