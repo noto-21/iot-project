@@ -73,9 +73,10 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("btn-heat", text)
         self.assertNotIn("temp-sensor-005", text)
         self.assertIn('"interval":2000', text)
+        self.assertNotIn("alert-list", text)
 
     def test_no_readings_shows_waiting_instead_of_example_temperatures(self):
-        floor, inspector, summary, figure, alerts = render_data(None, "temp-sensor-004")
+        floor, inspector, summary, figure = render_data(None, "temp-sensor-004")
         self.assertEqual(len(floor), 5)
         self.assertEqual(len(summary), 4)
         self.assertEqual(len(figure.data), 4)
@@ -100,14 +101,15 @@ class DashboardTests(unittest.TestCase):
             ],
             "alerts": [],
         }
-        floor, inspector, summary, figure, alerts = render_data(data, "temp-sensor-004")
+        floor, inspector, summary, figure = render_data(data, "temp-sensor-004")
         self.assertNotIn("anomaly score", str(inspector))
         self.assertNotIn("raw model", str(inspector))
         self.assertIn("alert: anomaly", str(inspector))
         self.assertIn("28.00", str(inspector))
         self.assertNotIn("room-cycles-isolation-forest", str(inspector))
         self.assertEqual(list(figure.data[-1].y), [28.0])
-        self.assertEqual(figure.data[-1].mode, "markers")
+        self.assertEqual(len(figure.data), 4)
+        self.assertTrue(all(trace.mode == "lines" for trace in figure.data))
 
     @patch("Webpage.dashboard.snapshot", side_effect=httpx.ConnectError("unavailable"))
     def test_failed_api_refresh_keeps_previous_data_with_visible_error(self, _):

@@ -5,10 +5,8 @@ all sensor values, predictions and alerts come from supabase through the api.
 """
 
 # file flow:
-# poll the authenticated api -> store a snapshot -> render room selection, trends, scores
-# and alerts.
+# poll the api -> render rooms, temperatures, history and alerts.
 
-from copy import deepcopy
 from datetime import datetime, timezone
 from statistics import mean
 
@@ -19,28 +17,28 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from Webpage.data_client import snapshot
 
-app = Dash(__name__, title="home temperature", suppress_callback_exceptions=True)
+app = Dash(__name__, title="home temperature")
 COLD_THRESHOLD = 19.0
 HOT_THRESHOLD = 24.5
 INITIAL_ROOMS = {
-    "temp-sensor-001": dict(name="living room", target=22.0, rect=dict(x=20, y=20, w=310, h=210)),
-    "temp-sensor-002": dict(name="bedroom", target=21.5, rect=dict(x=340, y=20, w=240, h=210)),
-    "temp-sensor-003": dict(name="kitchen", target=22.0, rect=dict(x=20, y=240, w=210, h=190)),
-    "temp-sensor-004": dict(name="basement", target=22.4, rect=dict(x=240, y=240, w=340, h=190)),
+    "temp-sensor-001": dict(name="living room", rect=dict(x=20, y=20, w=310, h=210)),
+    "temp-sensor-002": dict(name="bedroom", rect=dict(x=340, y=20, w=240, h=210)),
+    "temp-sensor-003": dict(name="kitchen", rect=dict(x=20, y=240, w=210, h=190)),
+    "temp-sensor-004": dict(name="basement", rect=dict(x=240, y=240, w=340, h=190)),
 }
 
 
 def get_thermal_style(temp: float):
-    """Return fill color, border color, and status label based on temperature."""
+    """choose room colors from the temperature thresholds."""
     if temp >= HOT_THRESHOLD:
         return "#b62929", "#ef4444", "hot"
-    elif temp <= COLD_THRESHOLD:
+    if temp <= COLD_THRESHOLD:
         return "#2A86A1", "#3b82f6", "cold"
     return "#0f2922", "#10b981", "normal"
 
 
 def build_room_svg(device_id: str, room: dict, is_selected: bool):
-    """Builds an interactive SVG group (<g>) for a single room."""
+    """draw one clickable room."""
     x, y, w, h = room["rect"]["x"], room["rect"]["y"], room["rect"]["w"], room["rect"]["h"]
     value = room.get("temp")
     fill, stroke, badge = (
@@ -56,7 +54,7 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
         n_clicks=0,
         style={"cursor": "pointer"},
         children=[
-            # Room Box
+            # room boundary
             svg.Rect(
                 x=x,
                 y=y,
@@ -67,7 +65,7 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
                 stroke="#f8fafc" if is_selected else stroke,
                 strokeWidth=4 if is_selected else 2,
             ),
-            # Room Name
+            # room name
             svg.Text(
                 room["name"],
                 x=x + 18,
@@ -77,7 +75,7 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
                 fontWeight="bold",
                 fontFamily="system-ui, sans-serif",
             ),
-            # Live Temperature Readout
+            # current temperature
             svg.Text(
                 f"{value:.1f}°c" if value is not None else "waiting",
                 x=x + 18,
@@ -87,7 +85,7 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
                 fontWeight="bold",
                 fontFamily="system-ui, sans-serif",
             ),
-            # Status Badge (OPTIMAL / HOT WARNING / COLD WARNING)
+            # temperature or anomaly status
             svg.Rect(
                 x=x + w - 105,
                 y=y + 60,
@@ -110,8 +108,8 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
     )
 
 
-def panel(children, **kwargs):
-    return html.Div(children, className="panel", **kwargs)
+def panel(children):
+    return html.Div(children, className="panel")
 
 
 app.layout = html.Div(
@@ -140,11 +138,7 @@ app.layout = html.Div(
                         ),
                     ]
                 ),
-                panel(
-                    [
-                        html.Div(id="selected-room-details"),
-                    ]
-                ),
+                panel(html.Div(id="selected-room-details")),
             ],
         ),
         panel(
@@ -153,7 +147,6 @@ app.layout = html.Div(
                 dcc.Graph(id="history-chart", config={"displayModeBar": False}),
             ]
         ),
-        panel([html.H2("recent alerts"), html.Div(id="alert-list")]),
     ],
 )
 
@@ -184,19 +177,30 @@ def select_room(*args):
     return triggered.removeprefix("room-") if triggered else args[-1]
 
 
+@app.callback(
+    Output("house-svg", "children"),
+    Output("selected-room-details", "children"),
+    Output("summary-cards", "children"),
+    Output("history-chart", "figure"),
+    Input("rooms-store", "data"),
+    Input("selected-room-store", "data"),
+)
 def render_data(data, selected_id):
     """pure presentation: all calculations here describe stored readings, never predictions."""
     available = {room["device_id"]: room for room in (data or {}).get("rooms", [])}
-    rooms = deepcopy(INITIAL_ROOMS)
-    for device, room in rooms.items():
+    # create a fresh view without copying the unchanged floor-plan geometry.
+    rooms = {}
+    for device, config in INITIAL_ROOMS.items():
         row = available.get(device, {})
-        room.update(
+        rooms[device] = dict(
+            config,
             temp=row.get("temperature_c"),
             fresh=row.get("fresh", False),
             is_anomaly=row.get("is_anomaly"),
         )
 
-    # build the room map from the snapshot before preparing the selected-room inspector.
+    # use the same valid selection for the map and the room inspector.
+    selected_id = selected_id if selected_id in rooms else "temp-sensor-004"
     floor = [
         svg.Rect(
             x=8, y=8, width=584, height=434, rx=18, fill="#000000", stroke="#334155", strokeWidth=3
@@ -204,8 +208,6 @@ def render_data(data, selected_id):
     ]
     floor += [build_room_svg(device, room, device == selected_id) for device, room in rooms.items()]
 
-    # select only a configured room; missing readings remain explicitly unavailable.
-    selected_id = selected_id if selected_id in rooms else "temp-sensor-004"
     row = available.get(selected_id, {})
     selected = rooms[selected_id]
     value = selected["temp"]
@@ -214,8 +216,7 @@ def render_data(data, selected_id):
         if row.get("prediction_status") == "scored"
         else "warming up"
     )
-    history = row.get("history", [])
-    values = [point["temperature_c"] for point in history]
+    values = [point["temperature_c"] for point in row.get("history", [])]
 
     # keep the room inspector focused on temperature, alerts and sensor freshness.
     inspector = [
@@ -245,7 +246,7 @@ def render_data(data, selected_id):
         panel([html.P(label, className="muted"), html.Strong(value)]) for label, value in cards
     ]
 
-    # history traces and markers describe saved measurements, not newly generated values.
+    # show one temperature line per room over time.
     figure = go.Figure()
     for device, room in rooms.items():
         points = available.get(device, {}).get("history", [])
@@ -256,15 +257,6 @@ def render_data(data, selected_id):
             mode="lines",
             line={"width": 3 if device == selected_id else 1.5},
         )
-        flagged = [p for p in points if p.get("is_anomaly") is True]
-        if flagged:
-            figure.add_scatter(
-                x=[p["timestamp"] for p in flagged],
-                y=[p["temperature_c"] for p in flagged],
-                name=room["name"] + " anomaly",
-                mode="markers",
-                marker={"color": "#f472b6", "symbol": "x", "size": 9},
-            )
     figure.update_layout(
         template="plotly_dark",
         paper_bgcolor="#0c0b11",
@@ -277,34 +269,7 @@ def render_data(data, selected_id):
         legend={"orientation": "h"},
     )
 
-    # retain persisted alert history even after a room has recovered.
-    alerts = (data or {}).get("alerts", [])
-    table = (
-        html.Table(
-            [
-                html.Thead(html.Tr([html.Th(x) for x in ("time (utc)", "room", "type")])),
-                html.Tbody(
-                    [html.Tr([html.Td(a[key]) for key in ("time", "room", "type")]) for a in alerts]
-                ),
-            ]
-        )
-        if alerts
-        else html.P("no stored alerts available")
-    )
-    return floor, inspector, summary, figure, table
-
-
-@app.callback(
-    Output("house-svg", "children"),
-    Output("selected-room-details", "children"),
-    Output("summary-cards", "children"),
-    Output("history-chart", "figure"),
-    Output("alert-list", "children"),
-    Input("rooms-store", "data"),
-    Input("selected-room-store", "data"),
-)
-def render_dashboard(data, selected_id):
-    return render_data(data, selected_id)
+    return floor, inspector, summary, figure
 
 
 if __name__ == "__main__":
