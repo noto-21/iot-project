@@ -7,6 +7,7 @@
 import json
 import logging
 import os
+import socket
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -293,7 +294,8 @@ def main():
     # neither setting upgrades the qos 0 messages currently published by noah's script.
     client = mqtt.Client(
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-        client_id=os.getenv("MQTT_CLIENT_ID", "ali-temperature-ingestion"),
+        # separate computers must not disconnect one another from the cloud broker.
+        client_id=os.getenv("MQTT_CLIENT_ID") or f"ali-temperature-{socket.gethostname()}",
         clean_session=False,
         protocol=mqtt.MQTTv311,
         manual_ack=True,

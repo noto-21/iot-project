@@ -1,5 +1,22 @@
 # setup
 
+## quick start on windows
+
+from the project folder, install once:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+configure the private `.env` settings below once. then every time you want to run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start_live.ps1
+```
+
+this process-only execution policy permits the launcher without changing your permanent policy. no activation command is needed. one terminal runs the four sensors and starts the backend services. stop with ctrl+c or close the window.
+
 ## 1. install
 
 use windows, powershell and 64-bit python 3.13. the single-window launcher uses windows process management. run these commands from the project root:
@@ -68,7 +85,7 @@ only load the project's trusted model artifact. live startup does not train a mo
 
 ## 4. start the pipeline
 
-with the virtual environment activated:
+the launcher uses `.venv\Scripts\python.exe` directly; activation is optional for startup:
 
 ```powershell
 .\scripts\start_live.ps1
@@ -100,3 +117,5 @@ python -m pip install -r backend/ml/requirements.txt
 ```
 
 historical daily summaries can be updated manually with `python -B -m backend.api.dashboard_batch`. daily scheduling and monthly model retraining are not installed by the launcher.
+
+when several computers use the cloud broker, each subscriber defaults to a hostname-based mqtt client id. set a distinct `MQTT_CLIENT_ID` if computers share a hostname.
