@@ -139,6 +139,10 @@ class DatabaseRead:
             "minimum_deviation_c": prediction.get("minimum_deviation_c"),
             "alert_policy_version": prediction.get("alert_policy_version"),
             "alert_reason": prediction.get("alert_reason"),
+            "baseline_c": prediction.get("baseline_c"),
+            "deviation_from_baseline_c": prediction.get("deviation_from_baseline_c"),
+            "baseline_frozen": prediction.get("baseline_frozen"),
+            "score_threshold": prediction.get("score_threshold"),
         }
 
     def quality(self):

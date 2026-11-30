@@ -1,0 +1,21 @@
+{
+  "model_version": "room-cycles-isolation-forest-v1",
+  "seed": 20261204,
+  "batch": "fake-basement-cycle-8ab73f4c",
+  "first_detection_seconds": 12.0,
+  "temperature_c": 24.53,
+  "baseline_c": 22.40999984741211,
+  "deviation_c": 2.1200008392333984,
+  "score": 0.7989637617413508,
+  "score_threshold": 0.7989637617413508,
+  "linked_anomaly_alert": true,
+  "recovered_temperature_c": 22.33,
+  "recovery_seconds": 70.0,
+  "other_room_alert_readings": 0,
+  "scored_readings": 144,
+  "true_positive_readings": 27,
+  "false_positive_readings": 0,
+  "false_negative_readings": 0,
+  "limitation": "one synthetic live cycle; not real-world accuracy",
+  "dashboard": "four stored sensors and isolation forest model metadata"
+}

@@ -154,7 +154,7 @@ app.layout = html.Div(
                             style={"width": "100%", "height": "auto"},
                         ),
                         html.P(
-                            "select a room to inspect its readings. pink marks a model flag at least 2°c from the house average; blue/red mark temperature thresholds.",
+                            "select a room to inspect its readings. pink marks a model flag at least 2°c from the room baseline; blue/red mark temperature thresholds.",
                             className="muted",
                         ),
                     ]
@@ -169,7 +169,7 @@ app.layout = html.Div(
                             className="muted",
                         ),
                         html.P(
-                            "the basement fault demo changes one sensor. alerts require both a model flag and a meaningful temperature deviation.",
+                            "room cycles: kitchen 25–19°c, bedroom 28–22°c, basement 15°c and recovery; living room stays normal. alerts require both a model flag and a meaningful temperature deviation.",
                             className="muted",
                         ),
                         html.P(
@@ -255,7 +255,7 @@ def render_data(data, selected_id):
             "alert: " + prediction, className="badge anomaly" if row.get("is_anomaly") else "badge"
         ),
         html.P(
-            f"anomaly score: {score:.3f}" if score is not None else "anomaly score: unavailable"
+            f"anomaly score: {score:.6f}" if score is not None else "anomaly score: unavailable"
         ),
         html.P(
             "raw model: " + ("unusual" if row.get("model_is_anomaly") else "normal")
@@ -263,12 +263,25 @@ def render_data(data, selected_id):
             else "raw model: unavailable"
         ),
         html.P(
-            f"house baseline: {row['house_average_c']:.2f}°c · deviation: {row['deviation_from_house_average_c']:.2f}°c"
-            if row.get("house_average_c") is not None
-            else "house baseline: insufficient fresh peers"
+            f"room baseline: {row['baseline_c']:.2f}°c · deviation: {row['deviation_from_baseline_c']:+.2f}°c"
+            if row.get("baseline_c") is not None
+            else "room baseline: warming up"
         ),
         html.P(
-            f"alert tolerance: at least {row.get('minimum_deviation_c', 2) or 2:.1f}°c from house average"
+            "baseline held during fault"
+            if row.get("baseline_frozen")
+            else "baseline follows recent normal readings",
+            className="muted",
+        ),
+        html.P(
+            f"alert tolerance: at least {row.get('minimum_deviation_c', 2) or 2:.1f}°c from the room baseline"
+        ),
+        html.P("model: " + (row.get("model_version") or "warming up"), className="muted"),
+        html.P(
+            f"model score cutoff: {row['score_threshold']:.6f}"
+            if row.get("score_threshold") is not None
+            else "model score cutoff: unavailable",
+            className="muted",
         ),
         html.P("temperature status: " + row.get("status", "unavailable")),
         html.P("sensor: " + ("fresh" if row.get("fresh") else "stale / unavailable")),
@@ -287,7 +300,7 @@ def render_data(data, selected_id):
         ("house average", f"{average:.2f}°c" if average is not None else "unavailable"),
         ("fresh sensors", f"{len(fresh)} / 4"),
         ("current anomaly alerts", str(sum(r.get("is_anomaly") is True for r in fresh))),
-        ("model", "experimental xgboost"),
+        ("model", (data or {}).get("model_name", "warming up")),
     ]
     summary = [
         panel([html.P(label, className="muted"), html.Strong(value)]) for label, value in cards

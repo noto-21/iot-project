@@ -1,50 +1,106 @@
-"""continuous four-sensor mqtt demo with one accelerating basement fault.
+"""continuous mqtt demo with random room-specific kitchen, bedroom and basement trends.
 
 this simulates sensor behaviour, never predictions. normal rooms have small bounded
-variation; only the basement develops the injected warm bias.
+variation; the living room never receives an injected fault.
 """
 
 import math
 import time
 from datetime import datetime, timezone
+from functools import lru_cache
 from uuid import uuid4
 
+DEMO_CYCLE_SECONDS = 360
 
-def demo_values(elapsed):
-    phase = elapsed % 120
-    if phase < 6:
-        bias = 0.0
-    elif phase < 26:
-        bias = 7.0 * (phase - 6) / 20
-    elif phase < 50:
-        bias = 7.0
-    elif phase < 70:
-        bias = 7.0 * (70 - phase) / 20
-    else:
-        bias = 0.0
-    return {
-        f"temp-sensor-{sensor:03}": round(
-            22
-            + sensor * 0.1
-            + 0.04 * math.sin(elapsed * 0.07 + sensor)
-            + 0.035 * math.sin(elapsed * 0.83 + sensor * 2)
-            + (bias if sensor == 4 else 0),
-            2,
+
+def _random_ramp(rng, peak):
+    """a rising trend with plateaus and small reversals, bounded to 0.6 c steps."""
+    path = [0.0]
+    for index in range(45):
+        gap = peak - path[-1]
+        if gap <= 0.0001:
+            break
+        remaining = 45 - index
+        step = (
+            0.6
+            if gap >= 0.6 * (remaining - 1) - 0.4
+            else rng.choices([-0.4, -0.2, 0.0, 0.2, 0.4, 0.6], weights=[1, 1, 2, 4, 4, 2])[0]
         )
-        for sensor in range(1, 5)
+        path.append(round(min(peak, max(0.0, path[-1] + step)), 4))
+    return path
+
+
+def demo_plan(elapsed, seed=20261204):
+    """random trends for named rooms; the living room is never assigned a fault."""
+    return _cycle_plan(int(elapsed // DEMO_CYCLE_SECONDS), seed)
+
+
+@lru_cache(maxsize=64)
+def _cycle_plan(cycle, seed):
+    import random
+
+    rng = random.Random(seed + cycle * 19837)
+    trends = {}
+    profiles = {
+        "temp-sensor-002": ([6.0, 0.0], "bedroom 28 to 22"),
+        "temp-sensor-003": ([2.7, -3.3, 0.0], "kitchen 25 to 19 to normal"),
+        "temp-sensor-004": ([-7.4, 0.0], "basement 15 to normal"),
+    }
+    for device, (targets, description) in profiles.items():
+        offsets = [0.0]
+        for target in targets:
+            previous = offsets[-1]
+            direction = 1 if target > previous else -1
+            segment = _random_ramp(rng, abs(target - previous))
+            offsets.extend(round(previous + direction * value, 4) for value in segment[1:])
+            if target != 0:
+                offsets.extend([target] * rng.randint(3, 7))
+        trends[device] = dict(
+            start=rng.randrange(6, 16, 2),
+            offsets=tuple(offsets),
+            step_seconds=2,
+            direction=description,
+        )
+    return dict(trends=trends)
+
+
+def normal_values(elapsed, seed=20261204):
+    """small normal measurement noise; this is never an anomaly prediction."""
+    import random
+
+    rng = random.Random(seed + int(elapsed // 2) * 9779)
+    return {
+        f"temp-sensor-{n:03}": 22
+        + (0.0 if n == 2 else n * 0.1)
+        + 0.02 * math.sin(elapsed * 0.02 + n)
+        + max(-0.05, min(0.05, rng.gauss(0, 0.025)))
+        for n in range(1, 5)
     }
 
 
-def publish_demo(publish, limit=None):
-    """start once; publish every two seconds and repeat a 120-second fault cycle."""
-    batch = "fake-basement-cycle-" + uuid4().hex[:8]
+def demo_values(elapsed, seed=20261204):
+    phase = elapsed % DEMO_CYCLE_SECONDS
+    values = normal_values(elapsed, seed)
+    for device, trend in demo_plan(elapsed, seed)["trends"].items():
+        position = (phase - trend["start"]) / trend["step_seconds"]
+        offsets = trend["offsets"]
+        if 0 <= position < len(offsets) - 1:
+            index = int(position)
+            fraction = position - index
+            values[device] += offsets[index] + fraction * (offsets[index + 1] - offsets[index])
+    return {device: round(value, 2) for device, value in values.items()}
+
+
+def publish_demo(publish, limit=None, seed=20261204):
+    """start once; publish every two seconds and repeat six-minute room-specific fault cycles."""
+    batch = "fake-random-trends-" + uuid4().hex[:8]
     start = time.monotonic()
     tick = sent = 0
     while True:
         time.sleep(max(0, start + tick * 2 - time.monotonic()))
         elapsed = time.monotonic() - start
         stamp = datetime.now(timezone.utc).isoformat()
-        for device, value in demo_values(elapsed).items():
+        for device, value in demo_values(elapsed, seed).items():
             publish(
                 f"iot/sensors/{device}/temperature",
                 dict(
@@ -55,14 +111,22 @@ def publish_demo(publish, limit=None):
                     source="fake",
                     seed_batch=batch,
                     demo_elapsed_seconds=round(elapsed, 2),
-                    demo_scenario="basement warm bias" if device.endswith("004") else "normal room",
+                    simulation_seed=seed,
+                    # synthetic ground truth is audit metadata, never an inference input.
+                    expected_anomaly=abs(value - normal_values(elapsed, seed)[device]) >= 2.0,
+                    reference_temperature_c=round(normal_values(elapsed, seed)[device], 4),
+                    demo_scenario=(
+                        demo_plan(elapsed, seed)["trends"][device]["direction"]
+                        if device in demo_plan(elapsed, seed)["trends"]
+                        else "normal room"
+                    ),
                 ),
             )
             sent += 1
             if limit and sent >= limit:
                 return
         print(
-            f"demo {elapsed:.1f}s: basement {demo_values(elapsed)['temp-sensor-004']:.2f} c; other rooms near 22 c",
+            f"demo {elapsed:.1f}s: bedroom {demo_values(elapsed, seed)['temp-sensor-002']:.2f} c; kitchen {demo_values(elapsed, seed)['temp-sensor-003']:.2f} c; basement {demo_values(elapsed, seed)['temp-sensor-004']:.2f} c; living room stays normal",
             flush=True,
         )
         tick += 1

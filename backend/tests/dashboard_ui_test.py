@@ -114,11 +114,34 @@ class DashboardTests(unittest.TestCase):
         for path in ("/anomalies", "/comparisons", "/sensors/status", "/readings/latest"):
             self.assertIn(path, paths)
 
-    def test_fault_changes_only_basement_and_reaches_high_bias_within_30_seconds(self):
-        baseline = demo_values(0)
-        fault = demo_values(26)
-        self.assertGreater(fault["temp-sensor-004"] - baseline["temp-sensor-004"], 6.8)
-        for sensor in range(1, 4):
-            device = f"temp-sensor-{sensor:03}"
-            for second in range(31):
-                self.assertLessEqual(abs(demo_values(second)[device] - (22 + sensor * 0.1)), 0.09)
+    def test_room_cycles_reach_requested_targets_and_living_room_stays_normal(self):
+        from backend.ingestion.demo_source import DEMO_CYCLE_SECONDS, demo_plan, normal_values
+
+        for cycle in range(5):
+            at = cycle * DEMO_CYCLE_SECONDS
+            plan = demo_plan(at)
+            self.assertEqual(
+                set(plan["trends"]), {"temp-sensor-002", "temp-sensor-003", "temp-sensor-004"}
+            )
+            for trend in plan["trends"].values():
+                offsets = trend["offsets"]
+                self.assertEqual(offsets[0], 0)
+                self.assertAlmostEqual(offsets[-1], 0, places=5)
+                self.assertLess(max(abs(b - a) for a, b in zip(offsets, offsets[1:])), 0.601)
+                self.assertLess(trend["start"] + 2 * len(offsets), DEMO_CYCLE_SECONDS)
+            bed = plan["trends"]["temp-sensor-002"]["offsets"]
+            kitchen = plan["trends"]["temp-sensor-003"]["offsets"]
+            basement = plan["trends"]["temp-sensor-004"]["offsets"]
+            self.assertAlmostEqual(22 + max(bed), 28)
+            self.assertAlmostEqual(22.3 + max(kitchen), 25)
+            self.assertAlmostEqual(22.3 + min(kitchen), 19)
+            self.assertLess(kitchen.index(max(kitchen)), kitchen.index(min(kitchen)))
+            self.assertAlmostEqual(22.4 + min(basement), 15)
+            for second in range(0, DEMO_CYCLE_SECONDS, 2):
+                elapsed = at + second
+                self.assertAlmostEqual(
+                    demo_values(elapsed)["temp-sensor-001"],
+                    normal_values(elapsed)["temp-sensor-001"],
+                    delta=0.006,
+                )
+        self.assertNotEqual(demo_plan(0), demo_plan(DEMO_CYCLE_SECONDS))

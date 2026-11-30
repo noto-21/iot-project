@@ -19,7 +19,14 @@ from backend.database.database_write import DatabaseWrite
 from backend.ingestion.devices import registered_devices
 from backend.ingestion.standardizer import Standardizer
 from backend.ingestion.validation import decode_payload
-from backend.ml.inference import live_features, model_enabled, predict, predict_placeholder
+from backend.ml.inference import (
+    live_features,
+    load_model,
+    model_enabled,
+    predict,
+    predict_placeholder,
+)
+from backend.ml.live_baseline import LiveBaselineState
 
 
 def envelope(payload, topic, received_at=None):
@@ -42,6 +49,7 @@ class Subscriber:
         self.reader = reader if reader is not None else DatabaseRead()
         self.writer = writer if writer is not None else DatabaseWrite()
         self.standardizer = standardizer or Standardizer()
+        self.model_state = None
         # production accepts only configured sensors; injected test repositories stay isolated.
         self.allowed_devices = (
             set(registered_devices()) if isinstance(self.reader, DatabaseRead) else None
@@ -105,12 +113,26 @@ class Subscriber:
                 # setdefault keeps an already-stored reading when a duplicate arrives.
                 # duplicates can still be submitted to storage for outcome counting.
                 context.setdefault((row["device_id"], row["timestamp"]), row)
+            planned_state = baseline_features = None
+            if model_enabled() and load_model()[0].get("kind") == "isolation_forest":
+                if self.model_state is None:
+                    checkpoint = (
+                        Path(__file__).resolve().parents[2] / ".runtime/isolation_baseline.json"
+                    )
+                    self.model_state = LiveBaselineState(
+                        load_model()[1]["model_version"],
+                        checkpoint if isinstance(self.reader, DatabaseRead) else None,
+                    )
+                planned_state, baseline_features = self.model_state.prepare(readings)
             records = []
             for row in readings:
                 # the same normalized object feeds both branches; do not normalize it again.
                 model_input = self.standardizer.prepare_model_input(row, list(context.values()))
                 if model_enabled():
-                    model_input.update(live_features(row, list(context.values())))
+                    if baseline_features is not None:
+                        model_input.update(baseline_features[(row["device_id"], row["timestamp"])])
+                    else:
+                        model_input.update(live_features(row, list(context.values())))
                 prediction = predict(model_input)
                 records.append(
                     self.standardizer.prepare_database_input(row, prediction, model_input)
@@ -119,7 +141,10 @@ class Subscriber:
             records = []
 
         # database errors propagate: the subscriber retains the envelopes and does not acknowledge them.
-        return self.writer.write_batch(records, events)
+        result = self.writer.write_batch(records, events)
+        if readings and planned_state is not None:
+            self.model_state.commit(planned_state)
+        return result
 
 
 def process_batch(database, messages):

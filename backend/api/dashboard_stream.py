@@ -56,6 +56,7 @@ def build_router(store, latest_rows, selected):
             "storage": storage,
             "supabase": {"provider": "supabase", "connected": storage["provider"] == "supabase"},
             "model": "experimental" if model_enabled() and load_model() else "not_ready",
+            "model_kind": load_model()[0].get("kind", "xgboost") if model_enabled() else None,
         }
 
     @router.get("/readings/latest", dependencies=[Depends(require_read)])

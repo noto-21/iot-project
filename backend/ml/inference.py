@@ -39,6 +39,43 @@ def alert_decision(score, score_threshold, features):
     )
 
 
+def baseline_alert_decision(score, score_threshold, features):
+    """combine the raw forest decision with deviation from this room's frozen baseline."""
+    import math
+
+    tolerance = float(os.getenv("IOT_ANOMALY_MIN_DEVIATION_C", "2"))
+    if not math.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("IOT_ANOMALY_MIN_DEVIATION_C must be a positive finite number")
+    deviation = abs(features["deviation_from_baseline_c"])
+    model_flag = score >= score_threshold
+    flagged = bool(model_flag and deviation >= tolerance)
+    peers = features.get("other_rooms_count", 0)
+    peer_mean = features.get("other_rooms_average_c")
+    house = (
+        (features["temperature_c"] + peers * peer_mean) / (peers + 1)
+        if peers and peer_mean is not None
+        else None
+    )
+    return dict(
+        is_anomaly=flagged,
+        model_is_anomaly=model_flag,
+        baseline_c=features["baseline_c"],
+        deviation_from_baseline_c=features["deviation_from_baseline_c"],
+        baseline_frozen=features.get("baseline_frozen", False),
+        house_average_c=house,
+        deviation_from_house_average_c=abs(features["temperature_c"] - house)
+        if house is not None
+        else None,
+        minimum_deviation_c=tolerance,
+        alert_policy_version="room-baseline-v1",
+        alert_reason="within_temperature_tolerance"
+        if deviation < tolerance
+        else "model_and_deviation"
+        if flagged
+        else "model_below_threshold",
+    )
+
+
 def predict_placeholder(features: dict) -> dict:
     """represent a disabled model honestly, without inventing normal predictions."""
     return dict(status="not_ready", is_anomaly=None, anomaly_score=None, model_version=None)
@@ -77,13 +114,29 @@ def predict(features):
             status="insufficient_context", is_anomaly=None, anomaly_score=None, model_version=None
         )
     frame = pd.DataFrame([features]).reindex(columns=bundle["metadata"]["feature_columns"])
-    frame = frame.fillna(float("nan"))
-    score = float(bundle["pipeline"].predict_proba(frame)[0, 1])
-    return dict(
-        status="scored",
-        anomaly_score=score,
-        model_version=metadata["model_version"],
-    ) | alert_decision(score, bundle["threshold"], features)
+    if bundle.get("kind") == "isolation_forest":
+        if not features.get("baseline_ready", False):
+            return dict(
+                status="insufficient_context",
+                is_anomaly=None,
+                anomaly_score=None,
+                model_version=None,
+            )
+        score = float(-bundle["pipeline"].score_samples(frame.to_numpy(dtype="float32"))[0])
+        decision = baseline_alert_decision(score, bundle["threshold"], features)
+    else:
+        frame = frame.fillna(float("nan"))
+        score = float(bundle["pipeline"].predict_proba(frame)[0, 1])
+        decision = alert_decision(score, bundle["threshold"], features)
+    return (
+        dict(
+            status="scored",
+            anomaly_score=score,
+            model_version=metadata["model_version"],
+            score_threshold=float(bundle["threshold"]),
+        )
+        | decision
+    )
 
 
 def live_features(reading, history):

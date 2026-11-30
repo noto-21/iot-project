@@ -1,0 +1,25 @@
+{
+  "cycle_seconds": 360,
+  "synthetic_replay": {
+    "temp-sensor-001": {
+      "minimum_c": 22.040000915527344,
+      "maximum_c": 22.170000076293945,
+      "qualified_alert_readings": 0
+    },
+    "temp-sensor-002": {
+      "minimum_c": 21.93000030517578,
+      "maximum_c": 28.040000915527344,
+      "qualified_alert_readings": 80
+    },
+    "temp-sensor-003": {
+      "minimum_c": 18.940000534057617,
+      "maximum_c": 25.030000686645508,
+      "qualified_alert_readings": 291
+    },
+    "temp-sensor-004": {
+      "minimum_c": 14.960000038146973,
+      "maximum_c": 22.469999313354492,
+      "qualified_alert_readings": 89
+    }
+  }
+}

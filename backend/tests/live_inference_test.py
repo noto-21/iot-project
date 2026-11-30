@@ -60,13 +60,26 @@ class LiveInferenceTests(unittest.TestCase):
         rows = self.rows()
         current = rows[-2] | {"temperature_c": 31.0, "label": 0}
         features = live_features(current, rows)
-        features["other_rooms_count"] = 3
+        features.update(
+            other_rooms_count=3,
+            other_rooms_average_c=22.0,
+            relative_deviation=4.5,
+            peer_residual_c=9.0,
+            baseline_c=22.0,
+            deviation_from_baseline_c=9.0,
+            baseline_ready=True,
+        )
         self.assertNotIn("label", features)
         result = predict(features)
         bundle, metadata = load_model()
         frame = pd.DataFrame([features]).reindex(columns=bundle["metadata"]["feature_columns"])
-        expected = float(bundle["pipeline"].predict_proba(frame)[0, 1])
+        expected = (
+            float(-bundle["pipeline"].score_samples(frame.to_numpy(dtype="float32"))[0])
+            if bundle.get("kind") == "isolation_forest"
+            else float(bundle["pipeline"].predict_proba(frame)[0, 1])
+        )
         self.assertAlmostEqual(result["anomaly_score"], expected)
+        self.assertEqual(result["score_threshold"], bundle["threshold"])
         self.assertEqual(result["is_anomaly"], expected >= bundle["threshold"])
         self.assertEqual(result["model_version"], metadata["model_version"])
         self.assertTrue(result["is_anomaly"])

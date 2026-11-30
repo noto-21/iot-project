@@ -87,7 +87,7 @@ def main():
     mode.add_argument("--legacy", action="store_true")
     mode.add_argument("--demo", action="store_true", help="continuous basement fault demonstration")
     parser.add_argument("--profile", choices=["model", "realistic"], default="model")
-    parser.add_argument("--seed", type=int, default=20261202)
+    parser.add_argument("--seed", type=int, default=20261204)
     parser.add_argument(
         "--dry-run", action="store_true", help="preview without mqtt, waiting or checkpoint changes"
     )
@@ -143,7 +143,7 @@ def main():
         if demo:
             from backend.ingestion.demo_source import publish_demo
 
-            publish_demo(publish, args.limit)
+            publish_demo(publish, args.limit, seed=args.seed)
         elif args.legacy:
             publish_legacy(publish, config, args.limit)
         else:

@@ -36,7 +36,7 @@
     "simulation": {
         "dataset": "backend/ml/datasets/processed/intel_four_sensor_365d_seed20261202_random.csv",
         "mode": "live_fault_demo",
-        "seed": 20261202,
+        "seed": 20261204,
         "profile": "model"
     }
 }

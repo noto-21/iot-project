@@ -93,6 +93,10 @@ class PredictionResult(BaseModel):
     minimum_deviation_c: FiniteFloat | None = None
     alert_policy_version: str | None = None
     alert_reason: str | None = None
+    baseline_c: FiniteFloat | None = None
+    deviation_from_baseline_c: FiniteFloat | None = None
+    baseline_frozen: bool | None = None
+    score_threshold: FiniteFloat | None = None
 
     @model_validator(mode="after")
     def consistent_prediction(self):

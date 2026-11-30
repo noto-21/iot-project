@@ -69,11 +69,19 @@ def snapshot():
                     "deviation_from_house_average_c": row.get("deviation_from_house_average_c"),
                     "minimum_deviation_c": row.get("minimum_deviation_c"),
                     "alert_reason": row.get("alert_reason"),
+                    "baseline_c": row.get("baseline_c"),
+                    "deviation_from_baseline_c": row.get("deviation_from_baseline_c"),
+                    "baseline_frozen": row.get("baseline_frozen"),
+                    "score_threshold": row.get("score_threshold"),
+                    "model_version": row.get("model_version"),
                 }
             )
     return {
         "source": "cloud mqtt → supabase → dashboard api",
         "generated_at": now.isoformat(),
+        "model_name": "isolation forest"
+        if any("isolation" in (r.get("model_version") or "") for r in latest)
+        else "warming up",
         "rooms": rooms,
         "prediction_status": anomalies["prediction_status"],
         "is_anomaly": None,

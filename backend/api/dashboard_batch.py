@@ -89,6 +89,10 @@ def build_router(store, latest_rows, selected):
                         "minimum_deviation_c",
                         "alert_policy_version",
                         "alert_reason",
+                        "baseline_c",
+                        "deviation_from_baseline_c",
+                        "baseline_frozen",
+                        "score_threshold",
                         "features",
                     )
                 }

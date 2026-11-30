@@ -5,7 +5,7 @@
 the live ui is now sami's Dash floor plan in `Webpage/`, replacing the old fakeui
 preview. see [ui integration](../Webpage/README.md) and
 [verification](ml/reports/live_pipeline.md). older experiment notes below describe
-earlier stages; live inference now uses the installed experimental xgboost model.
+earlier stages; live inference now uses the installed experimental isolation forest.
 
 install `python -m pip install -r backend/requirements-dev.txt`, configure private
 settings using `.env.example`, then start `powershell.exe -File scripts/start_live.ps1`.
@@ -417,3 +417,27 @@ local MQTT_BATCH_SECONDS=1 reduces ingestion latency. the default publisher repl
 generated dataset at its native cadence; run `python -B data_source.py --generate-year` first
 on a new checkout because datasets are excluded from git. secrets and runtime checkpoints
 stay local. `python -B -m scripts.simulate_faults` runs the marked basement drift demo.
+
+## isolation forest live version
+
+the live artifact is now room-cycles-isolation-forest-v1. the new 365-day dataset has
+63,072,000 labelled synthetic readings at two-second cadence; a separate seven-day
+seed provides 1,209,600 additional readings. see ml/reports/room_cycles_isolation.
+
+model inputs are relative deviation from each sensor's causal normal baseline and
+its residual relative to fresh peer baselines. the shared baseline freezes during
+faults. a small .runtime/isolation_baseline.json checkpoint preserves accepted values
+across restarts; only committed readings advance it. labels never enter model features.
+
+the score cutoff was selected on validation data. actual alert decisions also require
+at least IOT_ANOMALY_MIN_DEVIATION_C (default 2) from the room baseline. raw scores/flags
+remain separate; house average is shown as contextual information. the default publisher
+uses fresh seeded variations and repeats basement heat/recovery cycles automatically.
+
+## current demonstration profiles
+
+the publisher now repeats six-minute seeded room cycles: kitchen 25 -> 19 -> normal,
+bedroom 28 -> 22, basement 15 -> normal, and living room steady. the paths have
+random 0.2/0.4/0.6 c steps, pauses and small reversals; target readings include small
+measurement noise. only living room is reserved as a normal control. see
+ml/reports/room_cycles_isolation/room_profiles.json for the model replay check.
