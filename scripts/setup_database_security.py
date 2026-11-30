@@ -5,6 +5,10 @@ requires the owner uri in SUPABASE_ADMIN_DATABASE_URL (or initial common uri).
 existing managed login passwords are preserved; secrets are never printed.
 """
 
+# file flow:
+# use the provisioning login -> create restricted roles -> save private role uris locally
+# without printing secrets.
+
 from io import StringIO
 from pathlib import Path
 from secrets import token_urlsafe

@@ -1,5 +1,8 @@
 """fixed device registry checks: unexpected mqtt ids cannot create rooms."""
 
+# file flow:
+# verify that publishing, ingestion and storage agree on the same approved device ids.
+
 import unittest
 from unittest.mock import Mock
 

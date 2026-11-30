@@ -5,6 +5,10 @@ this updates yesterday's stored summary, not raw readings. routes stay available
 through the api all day; a scheduler must invoke the update command daily.
 """
 
+# file flow:
+# serve stored history/statistics/predictions; command-line mode delegates to the completed-
+# day batch updater.
+
 from datetime import date
 
 from fastapi import APIRouter, Depends, Query

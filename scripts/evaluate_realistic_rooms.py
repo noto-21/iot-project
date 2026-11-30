@@ -4,6 +4,10 @@ run: python -B -m scripts.evaluate_realistic_rooms
 no fit, threshold changes, mqtt publishing or database writes occur.
 """
 
+# file flow:
+# load earlier frozen models -> score the reserved realistic-room period -> save comparison
+# reports.
+
 import json
 from pathlib import Path
 

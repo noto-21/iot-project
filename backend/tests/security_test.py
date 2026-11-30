@@ -4,6 +4,9 @@ run: $env:RUN_DATABASE_SECURITY_TESTS='1'; python -B -m unittest backend.tests.s
 these use actual role logins, without python's read-only transaction guard.
 """
 
+# file flow:
+# opt into real database-role checks that reject unauthorized operations.
+
 import os
 import unittest
 from contextlib import contextmanager

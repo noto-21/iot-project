@@ -3,6 +3,10 @@
 normalization is not model inference. the model output is supplied separately.
 """
 
+# file flow:
+# normalize units/time once -> prepare model features -> merge the supplied prediction into
+# database columns.
+
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from statistics import mean

@@ -1,5 +1,9 @@
 """pace a generated year through mqtt and resume from the last broker-acknowledged row."""
 
+# file flow:
+# read one historical csv row -> preserve source timing -> publish -> save progress after
+# broker acknowledgement.
+
 import csv
 import hashlib
 import json

@@ -1,5 +1,9 @@
 """supabase write operations; accept database-shaped records from the standardizer."""
 
+# file flow:
+# validate table-shaped records -> insert unique readings -> link alerts -> record outcomes
+# in one transaction.
+
 from datetime import datetime, timezone
 from uuid import uuid4
 

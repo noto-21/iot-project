@@ -4,6 +4,10 @@ run: python -B -m scripts.generate_intel_year
 no source file, previous test fixture, trained model, mqtt service or database changes.
 """
 
+# file flow:
+# build the older intel-inspired synthetic-year experiment; this is separate from the
+# current live generator.
+
 import argparse
 import json
 from pathlib import Path

@@ -1,5 +1,9 @@
 """connection diagnostics must explain failures without disclosing credentials."""
 
+# file flow:
+# exercise configuration, transaction handling and safe connection diagnostics without
+# exposing credentials.
+
 import os
 import unittest
 from unittest.mock import Mock, patch

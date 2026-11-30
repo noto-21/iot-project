@@ -4,6 +4,10 @@ these classes validate python objects; the sql migration creates the actual tabl
 foreign keys and uniqueness are enforced by the database, not these classes.
 """
 
+# file flow:
+# define one python schema per table; postgres remains responsible for foreign keys and
+# uniqueness.
+
 from datetime import date, datetime, timezone
 from typing import Literal
 from uuid import UUID, uuid4

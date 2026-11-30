@@ -1,5 +1,9 @@
 """receive mqtt messages and commit batches after validation and feature preparation."""
 
+# file flow:
+# receive mqtt -> validate each message -> prepare causal inputs -> infer -> commit storage
+# and baseline state -> acknowledge.
+
 import json
 import logging
 import os
@@ -113,6 +117,9 @@ class Subscriber:
                 # setdefault keeps an already-stored reading when a duplicate arrives.
                 # duplicates can still be submitted to storage for outcome counting.
                 context.setdefault((row["device_id"], row["timestamp"]), row)
+
+            # plan ml state independently of the database transaction. it stays temporary
+            # until the writer confirms that every accepted row has committed.
             planned_state = baseline_features = None
             if model_enabled() and load_model()[0].get("kind") == "isolation_forest":
                 if self.model_state is None:
@@ -124,6 +131,8 @@ class Subscriber:
                         checkpoint if isinstance(self.reader, DatabaseRead) else None,
                     )
                 planned_state, baseline_features = self.model_state.prepare(readings)
+
+            # prepare one model input and one storage record for each valid arrival.
             records = []
             for row in readings:
                 # the same normalized object feeds both branches; do not normalize it again.
@@ -141,6 +150,8 @@ class Subscriber:
             records = []
 
         # database errors propagate: the subscriber retains the envelopes and does not acknowledge them.
+
+        # database failure raises here: neither baseline state nor mqtt acknowledgement advances.
         result = self.writer.write_batch(records, events)
         if readings and planned_state is not None:
             self.model_state.commit(planned_state)

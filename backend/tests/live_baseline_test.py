@@ -1,5 +1,9 @@
 """verify live/training feature parity, replay safety and restart continuity."""
 
+# file flow:
+# compare live and training features; check retries, duplicates, out-of-order data and
+# restart checkpoints.
+
 import os
 import tempfile
 import unittest

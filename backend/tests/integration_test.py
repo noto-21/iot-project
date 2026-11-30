@@ -1,5 +1,9 @@
 """opt-in real postgres checks; never target the user's cloud project."""
 
+# file flow:
+# use an explicitly isolated postgres database to test transactional ingestion and dashboard
+# queries.
+
 import os
 import unittest
 from contextlib import contextmanager

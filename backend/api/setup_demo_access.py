@@ -1,5 +1,9 @@
 """create fake user credentials in the ignored .env without displaying them."""
 
+# file flow:
+# prepare distinct local demo tokens without printing their values or changing database
+# grants.
+
 from io import StringIO
 from pathlib import Path
 from secrets import token_urlsafe

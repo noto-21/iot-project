@@ -3,6 +3,10 @@
 these http endpoints read supabase on request; mqtt ingestion runs separately.
 """
 
+# file flow:
+# authenticate reads -> retrieve current stored data -> calculate trends, freshness and
+# comparisons.
+
 from datetime import datetime, timedelta, timezone
 from statistics import mean
 

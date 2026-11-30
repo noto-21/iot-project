@@ -1,5 +1,9 @@
 """supabase read operations and the api response mapping."""
 
+# file flow:
+# query approved sensor data -> map sql column names to api fields -> return history, status
+# and linked alerts.
+
 from datetime import datetime, timezone
 
 from psycopg.rows import dict_row

@@ -5,6 +5,10 @@ all 365 days are generated separately. chronological splits are whole calendar d
 only the future test period is evaluated after model and threshold selection.
 """
 
+# file flow:
+# prepare chronological splits -> fit clean training samples -> select on validation ->
+# score the untouched test period.
+
 import json
 from pathlib import Path
 
@@ -97,6 +101,8 @@ def main():
                 validation_labels.append(meta.label.to_numpy()[chosen])
             if day % 30 == 0 or day == 309:
                 print(f"prepared train/validation through day {day + 1}/310", flush=True)
+
+    # step 1: assemble clean fitting samples and a separate labelled validation sample.
     normal = np.concatenate(normal_parts)
     if len(normal) > 200000:
         normal = normal[rng.choice(len(normal), 200000, replace=False)]
@@ -104,6 +110,8 @@ def main():
     y_validation = np.concatenate(validation_labels)
     candidates = []
     selected = None
+
+    # step 2: choose parameters and a score cutoff using validation results only.
     for trees, samples in ((100, 256), (100, 1024), (200, 256), (200, 1024)):
         pipeline = make_pipeline(
             RobustScaler(),
@@ -127,6 +135,8 @@ def main():
                 pipeline=pipeline, threshold=threshold, parameters=params, validation=evaluation
             )
     print("selected using validation only:", selected["parameters"], flush=True)
+
+    # step 3: freeze the selection before reading the reserved future test days.
     score_parts = []
     label_parts = []
     rule_parts = []
@@ -190,6 +200,8 @@ def main():
                     f"evaluated future test day {day + 1}/365; {baseline_count:,} test readings",
                     flush=True,
                 )
+
+    # step 4: keep raw model metrics, gated alerts and the simple baseline rule separate.
     scores = np.concatenate(score_parts)
     y_test = np.concatenate(label_parts)
     rule = np.concatenate(rule_parts)
@@ -244,6 +256,8 @@ def main():
             "test thresholds and model parameters were not tuned on test outcomes",
         ],
     )
+
+    # step 5: save the fitted candidate and its evidence; training does not deploy it.
     joblib.dump(
         dict(
             pipeline=selected["pipeline"],

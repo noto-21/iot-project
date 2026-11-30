@@ -1,5 +1,8 @@
 """ten dashboard feature tests using noah's message schema and a temporary database."""
 
+# file flow:
+# exercise dashboard response shapes and calculations against disposable test data.
+
 import json
 import tempfile
 import unittest

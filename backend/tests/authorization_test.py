@@ -1,5 +1,8 @@
 """exercise real authentication dependencies with fake data, never cloud credentials."""
 
+# file flow:
+# exercise token authentication and role boundaries against an isolated fake repository.
+
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch

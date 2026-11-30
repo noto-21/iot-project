@@ -4,6 +4,10 @@ run: python -B -m scripts.generate_room_cycles
 this does not overwrite prior datasets or change mqtt, database, or deployed models.
 """
 
+# file flow:
+# generate each independent synthetic day -> write compressed arrays -> save label counts
+# and event metadata.
+
 import argparse
 import json
 import os

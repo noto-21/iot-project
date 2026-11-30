@@ -4,6 +4,10 @@ default/--day mode upserts one completed day's summary. --start/--end mode reads
 a selected time range without cloud writes. neither mode trains a model.
 """
 
+# file flow:
+# read a completed historical period -> calculate summaries -> optionally upsert one daily
+# report.
+
 import argparse
 import json
 from collections import defaultdict

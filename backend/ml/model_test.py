@@ -1,5 +1,9 @@
 """report artifact availability; model evaluation is explicitly deferred."""
 
+# file flow:
+# read installed artifact metadata -> check whether weights exist -> report their recorded
+# evaluation status.
+
 import json
 from pathlib import Path
 

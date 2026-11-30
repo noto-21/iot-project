@@ -1,5 +1,8 @@
 """dashboard api: python -m uvicorn backend.api.routes:app."""
 
+# file flow:
+# create the api -> select the read repository -> attach stream and historical route groups.
+
 from datetime import timezone
 
 from fastapi import FastAPI, HTTPException

@@ -1,5 +1,9 @@
 """server-side read adapter; the dashboard token never reaches browser storage."""
 
+# file flow:
+# keep the read token server-side -> fetch independent endpoints together -> assemble a
+# display-only snapshot.
+
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -40,11 +44,15 @@ def snapshot():
             quality = quality_request.result()
             alerts = alerts_request.result()["items"]
             recent = {device: request.result()["items"] for device, request in histories.items()}
+
+        # adapt saved prediction fields; this server does not make a second prediction.
         anomalies = {
             "prediction_status": "scored"
             if any(row.get("prediction_status") == "scored" for row in latest)
             else "not_ready"
         }
+
+        # one display object per registered sensor, retaining its real measurement age.
         rooms = []
         for row in latest:
             # fetch recent history per device so a busy sensor cannot hide another's readings.
@@ -76,6 +84,8 @@ def snapshot():
                     "model_version": row.get("model_version"),
                 }
             )
+
+    # the browser receives display data only. the bearer token remains on this server.
     return {
         "source": "cloud mqtt → supabase → dashboard api",
         "generated_at": now.isoformat(),

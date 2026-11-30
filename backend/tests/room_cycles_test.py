@@ -1,5 +1,8 @@
 """check synthetic fault labels, causal baselines, and independent recovery."""
 
+# file flow:
+# verify synthetic labels, independent recovery and causal baselines without label leakage.
+
 import unittest
 
 import numpy as np

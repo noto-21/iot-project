@@ -1,5 +1,9 @@
 """monthly maintenance plan only; no model is trained or replaced yet."""
 
+# file flow:
+# describe a proposed monthly retraining window; this command does not train or replace a
+# model.
+
 import argparse
 import json
 from datetime import date, datetime, timedelta, timezone

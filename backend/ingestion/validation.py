@@ -1,5 +1,9 @@
 """Validation for Noah's incoming MQTT messages."""
 
+# file flow:
+# check message types and timestamps -> reject invalid json -> validate the prediction
+# contract separately.
+
 import json
 from datetime import datetime, timezone
 from typing import Literal

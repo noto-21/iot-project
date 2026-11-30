@@ -4,6 +4,10 @@ run from the project root: python -B -m Webpage.dashboard
 all sensor values, predictions and alerts come from supabase through the api.
 """
 
+# file flow:
+# poll the authenticated api -> store a snapshot -> render room selection, trends, scores
+# and alerts.
+
 from copy import deepcopy
 from datetime import datetime, timezone
 from statistics import mean
@@ -137,7 +141,6 @@ app.layout = html.Div(
         html.Header(
             [
                 html.H1("smart home temperature system"),
-                html.P("live sensors · cloud mqtt · supabase · experimental anomaly detection"),
                 html.Div("connecting to the backend…", id="connection-status", role="status"),
             ]
         ),
@@ -153,29 +156,11 @@ app.layout = html.Div(
                             viewBox="0 0 600 450",
                             style={"width": "100%", "height": "auto"},
                         ),
-                        html.P(
-                            "select a room to inspect its readings. pink marks a model flag at least 2°c from the room baseline; blue/red mark temperature thresholds.",
-                            className="muted",
-                        ),
                     ]
                 ),
                 panel(
                     [
                         html.Div(id="selected-room-details"),
-                        html.Hr(),
-                        html.H3("live data pipeline"),
-                        html.P(
-                            "publisher → mqtt → validation → features → model → supabase → dashboard",
-                            className="muted",
-                        ),
-                        html.P(
-                            "room cycles: kitchen 25–19°c, bedroom 28–22°c, basement 15°c and recovery; living room stays normal. alerts require both a model flag and a meaningful temperature deviation.",
-                            className="muted",
-                        ),
-                        html.P(
-                            "model scores are experimental and are not calibrated probabilities.",
-                            className="muted",
-                        ),
                     ]
                 ),
             ],
@@ -228,17 +213,20 @@ def render_data(data, selected_id):
             fresh=row.get("fresh", False),
             is_anomaly=row.get("is_anomaly"),
         )
+
+    # build the room map from the snapshot before preparing the selected-room inspector.
     floor = [
         svg.Rect(
             x=8, y=8, width=584, height=434, rx=18, fill="#000000", stroke="#334155", strokeWidth=3
         )
     ]
     floor += [build_room_svg(device, room, device == selected_id) for device, room in rooms.items()]
+
+    # select only a configured room; missing readings remain explicitly unavailable.
     selected_id = selected_id if selected_id in rooms else "temp-sensor-004"
     row = available.get(selected_id, {})
     selected = rooms[selected_id]
     value = selected["temp"]
-    score = row.get("anomaly_score")
     prediction = (
         ("anomaly" if row.get("is_anomaly") else "normal")
         if row.get("prediction_status") == "scored"
@@ -247,41 +235,14 @@ def render_data(data, selected_id):
     history = row.get("history", [])
     values = [point["temperature_c"] for point in history]
     age = row.get("age_seconds")
+
+    # keep the room inspector focused on temperature, alerts and sensor freshness.
     inspector = [
         html.H2(selected["name"]),
         html.Code(selected_id),
         html.Div(f"{value:.1f}°c" if value is not None else "waiting", className="temperature"),
         html.Div(
             "alert: " + prediction, className="badge anomaly" if row.get("is_anomaly") else "badge"
-        ),
-        html.P(
-            f"anomaly score: {score:.6f}" if score is not None else "anomaly score: unavailable"
-        ),
-        html.P(
-            "raw model: " + ("unusual" if row.get("model_is_anomaly") else "normal")
-            if row.get("model_is_anomaly") is not None
-            else "raw model: unavailable"
-        ),
-        html.P(
-            f"room baseline: {row['baseline_c']:.2f}°c · deviation: {row['deviation_from_baseline_c']:+.2f}°c"
-            if row.get("baseline_c") is not None
-            else "room baseline: warming up"
-        ),
-        html.P(
-            "baseline held during fault"
-            if row.get("baseline_frozen")
-            else "baseline follows recent normal readings",
-            className="muted",
-        ),
-        html.P(
-            f"alert tolerance: at least {row.get('minimum_deviation_c', 2) or 2:.1f}°c from the room baseline"
-        ),
-        html.P("model: " + (row.get("model_version") or "warming up"), className="muted"),
-        html.P(
-            f"model score cutoff: {row['score_threshold']:.6f}"
-            if row.get("score_threshold") is not None
-            else "model score cutoff: unavailable",
-            className="muted",
         ),
         html.P("temperature status: " + row.get("status", "unavailable")),
         html.P("sensor: " + ("fresh" if row.get("fresh") else "stale / unavailable")),
@@ -291,20 +252,22 @@ def render_data(data, selected_id):
             if values
             else "recent average: unavailable"
         ),
-        html.P(f"reference target: {selected['target']:.1f}°c (display only)", className="muted"),
-        html.Code(f"iot/sensors/{selected_id}/temperature"),
     ]
+
+    # house averages and alert counts use fresh stored readings only.
     fresh = [r for r in available.values() if r.get("fresh")]
     average = mean(r["temperature_c"] for r in fresh) if fresh else None
     cards = [
         ("house average", f"{average:.2f}°c" if average is not None else "unavailable"),
         ("fresh sensors", f"{len(fresh)} / 4"),
         ("current anomaly alerts", str(sum(r.get("is_anomaly") is True for r in fresh))),
-        ("model", (data or {}).get("model_name", "warming up")),
+        ("rooms", str(len(INITIAL_ROOMS))),
     ]
     summary = [
         panel([html.P(label, className="muted"), html.Strong(value)]) for label, value in cards
     ]
+
+    # history traces and markers describe saved measurements, not newly generated values.
     figure = go.Figure()
     for device, room in rooms.items():
         points = available.get(device, {}).get("history", [])
@@ -335,6 +298,8 @@ def render_data(data, selected_id):
         yaxis_title="temperature (°c)",
         legend={"orientation": "h"},
     )
+
+    # retain persisted alert history even after a room has recovered.
     alerts = (data or {}).get("alerts", [])
     table = (
         html.Table(

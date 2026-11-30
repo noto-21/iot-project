@@ -1,5 +1,9 @@
 """check training/live feature parity and frozen-model decisions without cloud writes."""
 
+# file flow:
+# verify saved-model scoring and distinguish raw model decisions from operational alert
+# rules.
+
 import os
 import unittest
 from datetime import datetime, timedelta, timezone

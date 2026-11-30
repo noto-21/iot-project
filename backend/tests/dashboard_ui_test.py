@@ -1,5 +1,9 @@
 """verify real-data dashboard presentation and the single-sensor demo contract."""
 
+# file flow:
+# check four-room presentation, server-side api access and the requested generated room
+# paths.
+
 import os
 import unittest
 from unittest.mock import patch
@@ -97,7 +101,9 @@ class DashboardTests(unittest.TestCase):
             "alerts": [],
         }
         floor, inspector, summary, figure, alerts = render_data(data, "temp-sensor-004")
-        self.assertIn("0.990", str(inspector))
+        self.assertNotIn("anomaly score", str(inspector))
+        self.assertNotIn("raw model", str(inspector))
+        self.assertIn("alert: anomaly", str(inspector))
         self.assertIn("28.00", str(inspector))
         self.assertEqual(list(figure.data[-1].y), [28.0])
         self.assertEqual(figure.data[-1].mode, "markers")

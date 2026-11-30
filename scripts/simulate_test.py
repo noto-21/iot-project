@@ -8,6 +8,10 @@ stop the ordinary publisher before replay. replay lasts 30 minutes at real caden
 expected labels stay in the local csv and are never sent as model inputs.
 """
 
+# file flow:
+# evaluate the earlier simulated acceptance dataset against saved benchmark models, outside
+# the live pipeline.
+
 import argparse
 import csv
 import json

@@ -4,6 +4,9 @@ shared with the separate simulated acceptance test. this does not enable live in
 all peer joins look backward; labels and scenario metadata are never predictors.
 """
 
+# file flow:
+# build past-only features for the earlier benchmark models and their regression checks.
+
 import numpy as np
 import pandas as pd
 

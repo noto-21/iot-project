@@ -1,5 +1,9 @@
 """isolated memory repository for authentication tests only."""
 
+# file flow:
+# store test readings in memory -> simulate writes and counters -> discard everything when
+# the test ends.
+
 from copy import deepcopy
 from threading import Lock
 

@@ -1,5 +1,9 @@
 """dashboard api: python -m uvicorn backend.api.routes:app."""
 
+# file flow:
+# attach fake-data routes only to the isolated authorization test app; production does not
+# expose them.
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request

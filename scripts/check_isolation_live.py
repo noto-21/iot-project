@@ -4,6 +4,10 @@ run with the publisher, subscriber, api and dashboard already running.
 reads synthetic ground-truth audit fields only for evaluation, never model features.
 """
 
+# file flow:
+# observe the live seeded cycle -> confirm detection and recovery -> verify persisted
+# evidence and the dashboard.
+
 import json
 import os
 import time

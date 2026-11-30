@@ -1,5 +1,8 @@
 """publisher cadence and resume checks without mqtt or real waiting."""
 
+# file flow:
+# use a fake clock to verify source cadence, resume checkpoints and failure handling.
+
 import csv
 import json
 import tempfile

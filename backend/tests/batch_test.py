@@ -1,5 +1,8 @@
 """historical reporting checks without cloud access or model training."""
 
+# file flow:
+# verify historical statistics and completed-day updates using controlled test readings.
+
 import argparse
 import unittest
 from datetime import datetime, timezone

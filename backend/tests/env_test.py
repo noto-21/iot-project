@@ -1,5 +1,8 @@
 """private env setup preserves unrelated values and never prints credentials."""
 
+# file flow:
+# check that private settings stay separate from committed configuration examples.
+
 import contextlib
 import io
 import tempfile

@@ -1,5 +1,9 @@
 """verify commit-before-ack behaviour without needing an mqtt broker."""
 
+# file flow:
+# exercise batching, retry retention and acknowledgement timing with a controlled
+# broker/client.
+
 import unittest
 from queue import Queue
 from threading import Event

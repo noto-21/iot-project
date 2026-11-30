@@ -1,5 +1,8 @@
 """isolated sqlite storage used only by dashboard feature tests."""
 
+# file flow:
+# provide disposable local storage for route tests; production reads use supabase.
+
 import json
 import os
 import sqlite3

@@ -4,6 +4,10 @@ run: python -m backend.database.connection
 the diagnostic reads metadata only; it does not apply migrations or change storage.
 """
 
+# file flow:
+# select the restricted login -> require tls -> open a transaction -> commit or roll back ->
+# close safely.
+
 import logging
 import os
 import re

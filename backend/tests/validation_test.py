@@ -1,5 +1,8 @@
 """validate the common reading and its two destination-specific representations."""
 
+# file flow:
+# test normalization, invalid inputs and the separation of model/database formats.
+
 import unittest
 from datetime import date
 from unittest.mock import Mock

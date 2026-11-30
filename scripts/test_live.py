@@ -4,6 +4,10 @@ run from the project root: python -B -m scripts.test_live
 the subscriber and api must already be running. test records stay marked source=fake.
 """
 
+# file flow:
+# send marked mqtt validation/conversion probes -> check their stored results using the
+# authenticated api.
+
 import json
 import os
 import time

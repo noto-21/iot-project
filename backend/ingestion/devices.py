@@ -1,5 +1,9 @@
 """the four configured devices shared by publishing, ingestion and dashboard reads."""
 
+# file flow:
+# read ds_config.json -> index the four approved devices -> share that registry with the
+# pipeline.
+
 import json
 from pathlib import Path
 

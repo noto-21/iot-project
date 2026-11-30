@@ -1,5 +1,9 @@
 """run the frozen experimental model; training never runs in the subscriber."""
 
+# file flow:
+# verify and cache the saved model -> check context -> score features -> apply a separate
+# alert tolerance.
+
 import json
 import os
 from functools import lru_cache
@@ -8,6 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1] / "artifacts"
 
 
+# compatibility policy for earlier models and rollback comparisons.
+# the deployed isolation forest uses baseline_alert_decision below.
 def alert_decision(score, score_threshold, features):
     """apply a transparent alert rule after prediction; never change the raw model score."""
     import math
@@ -46,9 +52,13 @@ def baseline_alert_decision(score, score_threshold, features):
     tolerance = float(os.getenv("IOT_ANOMALY_MIN_DEVIATION_C", "2"))
     if not math.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("IOT_ANOMALY_MIN_DEVIATION_C must be a positive finite number")
+
+    # a high raw score and a meaningful temperature deviation are separate conditions.
     deviation = abs(features["deviation_from_baseline_c"])
     model_flag = score >= score_threshold
     flagged = bool(model_flag and deviation >= tolerance)
+
+    # house average is displayed as context; the alert uses this room's baseline.
     peers = features.get("other_rooms_count", 0)
     peer_mean = features.get("other_rooms_average_c")
     house = (
@@ -92,6 +102,7 @@ def load_model():
 
     import joblib
 
+    # verify the trusted local artifact before joblib deserializes its contents.
     metadata = json.loads((ROOT / "model_metadata.json").read_text(encoding="utf-8"))
     path = ROOT / "model.joblib"
     if hashlib.sha256(path.read_bytes()).hexdigest() != metadata["sha256"]:
@@ -113,6 +124,8 @@ def predict(features):
         return dict(
             status="insufficient_context", is_anomaly=None, anomaly_score=None, model_version=None
         )
+
+    # select only saved feature columns: labels and transport metadata stay outside ml.
     frame = pd.DataFrame([features]).reindex(columns=bundle["metadata"]["feature_columns"])
     if bundle.get("kind") == "isolation_forest":
         if not features.get("baseline_ready", False):
@@ -122,12 +135,16 @@ def predict(features):
                 anomaly_score=None,
                 model_version=None,
             )
+        # sklearn returns lower scores for unusual points; negate for the dashboard.
+        # this remains an anomaly score, not a probability.
         score = float(-bundle["pipeline"].score_samples(frame.to_numpy(dtype="float32"))[0])
         decision = baseline_alert_decision(score, bundle["threshold"], features)
     else:
         frame = frame.fillna(float("nan"))
         score = float(bundle["pipeline"].predict_proba(frame)[0, 1])
         decision = alert_decision(score, bundle["threshold"], features)
+
+    # preserve the raw score/cutoff/version alongside the separate alert decision.
     return (
         dict(
             status="scored",

@@ -1,5 +1,9 @@
 """Local demo bearer authentication and server-controlled role permissions."""
 
+# file flow:
+# load server-owned bearer identities -> authenticate the token -> check the required
+# read/write permission.
+
 import os
 from dataclasses import dataclass
 from pathlib import Path

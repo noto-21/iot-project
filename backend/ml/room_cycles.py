@@ -4,6 +4,10 @@ labels and counterfactual normal temperatures are never model features. this mod
 is shared by the evaluated isolation forest and its live baseline state.
 """
 
+# file flow:
+# generate labelled research data; share the same frozen-normal baseline algorithm with live
+# inference.
+
 from bisect import bisect_left, insort
 from collections import deque
 
@@ -97,12 +101,18 @@ class NormalBaseline:
         if not self.frozen and self.ordered:
             n = len(self.ordered)
             self.baseline = (self.ordered[(n - 1) // 2] + self.ordered[n // 2]) / 2
+
+        # expose the earlier baseline before the current value can update the window.
         before = self.baseline
         deviation = abs(value - before)
+
+        # release only near the old baseline; a large excursion keeps it frozen.
         if self.frozen and deviation <= 0.5:
             self.frozen = False
         if deviation >= 2.0:
             self.frozen = True
+
+        # accept normal values only, retaining a bounded sorted window for its median.
         if not self.frozen:
             self.accepted.append(value)
             insort(self.ordered, value)
@@ -132,6 +142,9 @@ def feature_day(arrays, day, warmup_seconds=1800):
     values = arrays["temperature_c"]
     baseline = np.column_stack([adaptive_baseline(values[:, i]) for i in range(4)])
     deviation = values - baseline
+
+    # compare baseline-relative changes, rather than confusing naturally warmer rooms
+    # with sensor faults. the median limits the influence of one drifting peer.
     peer = np.column_stack([np.median(np.delete(deviation, i, axis=1), axis=1) for i in range(4)])
     features = np.stack([deviation / 2.0, deviation - peer], axis=2).astype("float32")
     mask = np.repeat(np.arange(len(values)) * 2 >= warmup_seconds, 4)

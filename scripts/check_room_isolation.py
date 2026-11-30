@@ -1,5 +1,9 @@
 """stress-check the frozen candidate on independent synthetic inputs, without tuning."""
 
+# file flow:
+# load the frozen candidate -> score new patterns and an independent week -> save results
+# without refitting.
+
 import json
 from pathlib import Path
 

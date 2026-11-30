@@ -8,6 +8,10 @@ stop with ctrl+c. default replay keeps native source intervals and a checkpoint.
 --legacy explicitly selects the older two-second random-walk simulator.
 """
 
+# file flow:
+# load settings -> choose the simulation/replay mode -> connect with tls -> publish and
+# acknowledge readings.
+
 import argparse
 import json
 import os
