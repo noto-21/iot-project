@@ -28,9 +28,10 @@ if ($LASTEXITCODE -ne 0) { throw '.venv must use python 3.13; recreate it with t
 # skip installation on later starts unless requirements changed or imports are missing.
 $requirements = @('requirements.txt', 'backend/requirements.txt',
     'backend/ml/requirements-runtime.txt', 'Webpage/requirements.txt')
-$fingerprint = ($requirements | ForEach-Object {
-    (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash
-}) -join ':'
+# python is already available here; avoid optional powershell utility-module loading.
+$hashRequirements = 'import hashlib, pathlib, sys; print(chr(58).join(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest().upper() for p in sys.argv[1:]))'
+$fingerprint = & $python -B -c $hashRequirements @requirements
+if ($LASTEXITCODE -ne 0) { throw 'could not read the runtime requirements files.' }
 $stamp = '.venv/.iot-requirements'
 $installed = if (Test-Path -LiteralPath $stamp) { Get-Content -Raw $stamp } else { '' }
 $imports = 'import dash, dash_svg, plotly, fastapi, uvicorn, psycopg, pydantic, dotenv, httpx, numpy, pandas, sklearn, joblib, paho.mqtt.client'
