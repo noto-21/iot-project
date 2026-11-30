@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from statistics import mean
 
 import dash_svg as svg
-import httpx
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
@@ -21,10 +20,10 @@ app = Dash(__name__, title="home temperature")
 COLD_THRESHOLD = 19.0
 HOT_THRESHOLD = 24.5
 INITIAL_ROOMS = {
-    "temp-sensor-001": dict(name="living room", rect=dict(x=20, y=20, w=310, h=210)),
-    "temp-sensor-002": dict(name="bedroom", rect=dict(x=340, y=20, w=240, h=210)),
-    "temp-sensor-003": dict(name="kitchen", rect=dict(x=20, y=240, w=210, h=190)),
-    "temp-sensor-004": dict(name="basement", rect=dict(x=240, y=240, w=340, h=190)),
+    "temp-sensor-001": dict(name="Living room", rect=dict(x=20, y=20, w=310, h=210)),
+    "temp-sensor-002": dict(name="Bedroom", rect=dict(x=340, y=20, w=240, h=210)),
+    "temp-sensor-003": dict(name="Kitchen", rect=dict(x=20, y=240, w=210, h=190)),
+    "temp-sensor-004": dict(name="Basement", rect=dict(x=240, y=240, w=340, h=190)),
 }
 
 
@@ -36,15 +35,78 @@ def get_thermal_style(temp: float):
         return "#2A86A1", "#3b82f6", "cold"
     return "#0f2922", "#10b981", "normal"
 
+def format_signed(value: float | None, unit: str = "°c") -> str:
+    """format positive/negative deltas clearly (e.g., +2.40°c or -1.15°c)."""
+    if value is None:
+        return "n/a"
+    sign = "+" if value > 0 else ""
+    return f"{sign}{value:.2f}{unit}"
+
+
+def explain_anomaly(row: dict, temp: float | None) -> tuple[str, str]:
+    """return (headline, explanation) describing why this room is normal, warming up, or anomalous."""
+    pred_status = row.get("prediction_status", "not_ready")
+    is_anomaly = row.get("is_anomaly") is True
+    reason = row.get("alert_reason")
+    dev_base = row.get("deviation_from_baseline_c")
+    dev_house = row.get("deviation_from_house_average_c")
+    score = row.get("anomaly_score")
+    threshold = row.get("score_threshold")
+
+    if pred_status != "scored" and not is_anomaly:
+        return (
+            "model warming up",
+            "collecting enough clean readings to learn this room's normal temperature baseline "
+            "before isolation forest scoring begins.",
+        )
+
+    if is_anomaly:
+        details = []
+        if reason:
+            details.append(f"trigger: {reason}.")
+        if dev_base is not None:
+            direction = "above" if dev_base >= 0 else "below"
+            details.append(f"reading is {abs(dev_base):.2f}°c {direction} this room's learned baseline.")
+        if dev_house is not None:
+            direction = "warmer" if dev_house >= 0 else "cooler"
+            details.append(f"room is {abs(dev_house):.2f}°c {direction} than the rest of the house.")
+        if score is not None and threshold is not None:
+            details.append(f"isolation forest score ({score:.3f}) crossed threshold ({threshold:.3f}).")
+        if not details:
+            details.append(
+                "isolation forest flagged this reading as an unusual pattern compared to recent household trends."
+            )
+        return ("unusual thermal pattern detected", " ".join(details))
+
+    if temp is not None and temp >= HOT_THRESHOLD:
+        return (
+            "high temperature warning",
+            f"temperature exceeded the {HOT_THRESHOLD:.1f}°c comfort limit, though the ml pattern remains consistent.",
+        )
+    if temp is not None and temp <= COLD_THRESHOLD:
+        return (
+            "low temperature warning",
+            f"temperature dropped below the {COLD_THRESHOLD:.1f}°c comfort limit, though the ml pattern remains consistent.",
+        )
+
+    return (
+        "behaving normally",
+        "temperature aligns with this room's learned baseline and the rest of the house.",
+    )
+
 
 def build_room_svg(device_id: str, room: dict, is_selected: bool):
     """draw one clickable room."""
     x, y, w, h = room["rect"]["x"], room["rect"]["y"], room["rect"]["w"], room["rect"]["h"]
     value = room.get("temp")
+
     fill, stroke, badge = (
         get_thermal_style(value) if value is not None else ("#17212d", "#64748b", "waiting")
     )
-    if room.get("is_anomaly") is True:
+    
+    if value >= HOT_THRESHOLD or value <= COLD_THRESHOLD:
+        fill, stroke, badge = get_thermal_style(value)
+    elif room.get("is_anomaly") is True:
         fill, stroke, badge = "#401b35", "#f472b6", "anomaly"
     elif not room.get("fresh", False):
         fill, stroke, badge = "#17212d", "#64748b", "stale"
@@ -116,11 +178,11 @@ app.layout = html.Div(
     className="shell",
     children=[
         dcc.Store(id="rooms-store"),
-        dcc.Store(id="selected-room-store", data="temp-sensor-004"),
+        dcc.Store(id="selected-room-store", data="temp-sensor-004", storage_type="session"),
         dcc.Interval(id="live-interval", interval=2000, n_intervals=0),
         html.Header(
             [
-                html.H1("smart home temperature system"),
+                html.H1("Smart Home Temperature System"),
                 html.Div("connecting to the backend…", id="connection-status", role="status"),
             ]
         ),
@@ -147,6 +209,13 @@ app.layout = html.Div(
                 dcc.Graph(id="history-chart", config={"displayModeBar": False}),
             ]
         ),
+
+        panel(
+            [
+                html.H2("recent anomaly & threshold alerts"),
+                html.Div(id="alerts-list"),
+            ]
+        ),
     ],
 )
 
@@ -161,8 +230,9 @@ def refresh_data(_):
     """poll the read api; keep secrets on this server and never simulate values in the ui."""
     try:
         data = snapshot()
-    except (httpx.HTTPError, KeyError, ValueError):
-        return no_update, "backend unavailable — displayed readings may be stale"
+    except Exception as exc:
+        print(f"[dashboard poll error] {type(exc).__name__}: {exc}")
+        return no_update, f"backend unavailable ({type(exc).__name__})"
     return data, "connected · refreshed " + datetime.now(timezone.utc).strftime("%H:%M:%S utc")
 
 
@@ -173,8 +243,10 @@ def refresh_data(_):
     prevent_initial_call=True,
 )
 def select_room(*args):
+    if not ctx.triggered or not ctx.triggered[0].get("value"):
+        return no_update
     triggered = ctx.triggered_id
-    return triggered.removeprefix("room-") if triggered else args[-1]
+    return triggered.removeprefix("room-") if triggered else no_update
 
 
 @app.callback(
@@ -182,6 +254,7 @@ def select_room(*args):
     Output("selected-room-details", "children"),
     Output("summary-cards", "children"),
     Output("history-chart", "figure"),
+    Output("alerts-list", "children"),
     Input("rooms-store", "data"),
     Input("selected-room-store", "data"),
 )
@@ -211,36 +284,90 @@ def render_data(data, selected_id):
     row = available.get(selected_id, {})
     selected = rooms[selected_id]
     value = selected["temp"]
+    is_anomaly = row.get("is_anomaly") is True
     prediction = (
-        ("anomaly" if row.get("is_anomaly") else "normal")
+        ("anomaly" if is_anomaly else "normal")
         if row.get("prediction_status") == "scored"
         else "warming up"
     )
-    values = [point["temperature_c"] for point in row.get("history", [])]
+    values = [
+        point["temperature_c"]
+        for point in row.get("history", [])
+        if point.get("temperature_c") is not None
+    ]
+
+    # to explain anomalies
+    headline, explanation = explain_anomaly(row, value)
+    baseline_c = row.get("baseline_c")
+    dev_base = row.get("deviation_from_baseline_c")
+    dev_house = row.get("deviation_from_house_average_c")
+    score = row.get("anomaly_score")
+    score_thresh = row.get("score_threshold")
 
     # keep the room inspector focused on temperature, alerts and sensor freshness.
     inspector = [
         html.H2(selected["name"]),
         html.Div(f"{value:.1f}°c" if value is not None else "waiting", className="temperature"),
         html.Div(
-            "alert: " + prediction, className="badge anomaly" if row.get("is_anomaly") else "badge"
+            "alert: " + prediction, className="badge anomaly" if is_anomaly else "badge"
         ),
-        html.P("sensor: " + ("fresh" if row.get("fresh") else "stale / unavailable")),
-        html.P(
-            f"recent average: {mean(values):.2f}°c ({len(values)} readings)"
-            if values
-            else "recent average: unavailable"
+        # Plain-English Anomaly Explanation Box
+        html.Div(
+            style={
+                "marginTop": "12px",
+                "padding": "12px",
+                "borderRadius": "10px",
+                "backgroundColor": "#2a1224" if is_anomaly else "#111827",
+                "border": f"1px solid {'#f472b6' if is_anomaly else '#1e293b'}",
+            },
+            children=[
+                html.Strong(headline, style={"display": "block", "marginBottom": "4px"}),
+                html.P(explanation, className="muted", style={"margin": 0, "fontSize": "13px"}),
+            ],
+        ),
+        # Diagnostic metrics explaining how the ML model evaluated this room
+        html.Div(
+            style={"marginTop": "12px", "fontSize": "13px", "lineHeight": "1.6"},
+            children=[
+                html.P(
+                    f"sensor: {'fresh' if row.get('fresh') else 'stale / unavailable'}"
+                    + (" (baseline frozen during alert)" if row.get("baseline_frozen") else ""),
+                    style={"margin": "2px 0"},
+                ),
+                html.P(
+                    f"room baseline: {baseline_c:.2f}°c (drift: {format_signed(dev_base)})"
+                    if baseline_c is not None
+                    else "room baseline: learning…",
+                    style={"margin": "2px 0"},
+                ),
+                html.P(
+                    f"vs. house average: {format_signed(dev_house)}",
+                    style={"margin": "2px 0"},
+                ),
+                html.P(
+                    f"isolation forest score: {score:.3f} (alert > {score_thresh:.3f})"
+                    if score is not None and score_thresh is not None
+                    else "isolation forest score: awaiting window",
+                    style={"margin": "2px 0"},
+                ),
+                html.P(
+                    f"recent average: {mean(values):.2f}°c ({len(values)} readings)"
+                    if values
+                    else "recent average: unavailable",
+                    style={"margin": "2px 0"},
+                ),
+            ],
         ),
     ]
 
     # house averages and alert counts use fresh stored readings only.
-    fresh = [r for r in available.values() if r.get("fresh")]
+    fresh = [r for r in available.values() if r.get("fresh") and r.get("temperature_c") is not None]
     average = mean(r["temperature_c"] for r in fresh) if fresh else None
     cards = [
         ("house average", f"{average:.2f}°c" if average is not None else "unavailable"),
         ("fresh sensors", f"{len(fresh)} / 4"),
         ("current anomaly alerts", str(sum(r.get("is_anomaly") is True for r in fresh))),
-        ("rooms", str(len(INITIAL_ROOMS))),
+        ("ml model", (data or {}).get("model_name", "warming up")),
     ]
     summary = [
         panel([html.P(label, className="muted"), html.Strong(value)]) for label, value in cards
@@ -257,6 +384,21 @@ def render_data(data, selected_id):
             mode="lines",
             line={"width": 3 if device == selected_id else 1.5},
         )
+    # add horizontal lines for the comfort thresholds.
+    figure.add_hline(
+        y=HOT_THRESHOLD,
+        line_dash="dot",
+        line_color="#ef4444",
+        annotation_text=f"hot ({HOT_THRESHOLD}°c)",
+        annotation_position="top left",
+    )
+    figure.add_hline(
+        y=COLD_THRESHOLD,
+        line_dash="dot",
+        line_color="#3b82f6",
+        annotation_text=f"cold ({COLD_THRESHOLD}°c)",
+        annotation_position="bottom left",
+    )
     figure.update_layout(
         template="plotly_dark",
         paper_bgcolor="#0c0b11",
@@ -269,8 +411,31 @@ def render_data(data, selected_id):
         legend={"orientation": "h"},
     )
 
-    return floor, inspector, summary, figure
+    # render recent alerts from supabase so the user sees what triggered and when.
+    alerts = (data or {}).get("alerts", [])
+    if alerts:
+        alerts_ui = [
+            html.Div(
+                style={
+                    "display": "flex",
+                    "justifyContent": "space-between",
+                    "gap": "12px",
+                    "padding": "8px 10px",
+                    "borderBottom": "1px solid #1e293b",
+                    "fontSize": "13px",
+                },
+                children=[
+                    html.Span(f"[{a.get('time', '--:--:--')}] {a.get('room', 'unknown')}", style={"fontWeight": "600"}),
+                    html.Span(a.get("message", ""), className="muted"),
+                    html.Span(a.get("type", "alert"), className="badge anomaly"),
+                ],
+            )
+            for a in alerts[:8]
+        ]
+    else:
+        alerts_ui = [html.P("no recent alerts recorded — all rooms within expected patterns.", className="muted")]
 
+    return floor, inspector, summary, figure, alerts_ui
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", debug=False, port=8053)
