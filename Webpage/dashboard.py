@@ -263,6 +263,11 @@ def refresh_data(_, previous=None):
     finally:
         POLL_LOCK.release()
 
+    if data.get("stale"):
+        return (
+            data,
+            f"showing cached readings · last refresh {data.get('cache_age_seconds', 0)}s ago",
+        )
     return data, "connected · refreshed " + data["generated_at"][11:19] + " utc"
 
 

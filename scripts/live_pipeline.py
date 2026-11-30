@@ -100,42 +100,68 @@ def main():
         lock.close()
         print("pipeline already running; close its window before restarting")
         return 1
-    children, logs = [], []
+    children, logs = {}, {}
+    retries = {}
     api, job = create_job()
     try:
         print("dashboard: http://127.0.0.1:8053 | ctrl+c stops the pipeline", flush=True)
-        for service in args.services:
-            # publisher output stays visible; noisy backend logs remain available on disk.
-            log = None if service == "publisher" else (runtime / f"{service}.log").open("w")
-            if log:
-                logs.append(log)
+
+        def start_service(service):
             child = subprocess.Popen(
                 [sys.executable, "-u", "-B", *COMMANDS[service]],
                 cwd=ROOT,
-                stdout=log,
+                stdout=logs[service],
                 stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
-            children.append((service, child))
+            children[service] = child
             if not api.AssignProcessToJobObject(job, wintypes.HANDLE(child._handle)):
                 raise ctypes.WinError(ctypes.get_last_error())
             print(f"started {service}", flush=True)
+
+        for service in args.services:
+            # retain one log per service, including restart errors.
+            logs[service] = (
+                None if service == "publisher" else (runtime / f"{service}.log").open("w")
+            )
+            retries[service] = dict(due=None, delay=2, started=time.monotonic())
+            start_service(service)
             time.sleep(1)
         started = time.monotonic()
         while args.duration is None or time.monotonic() - started < args.duration:
-            for service, child in children:
-                if child.poll() is not None:
-                    raise RuntimeError(f"{service} stopped; check .runtime/{service}.log")
+            for service, child in list(children.items()):
+                state = retries[service]
+                now = time.monotonic()
+
+                if child.poll() is None:
+                    if now - state["started"] > 60:
+                        state["delay"] = 2
+                    continue
+
+                # one cloud-dependent service must not take down the ui and api.
+                if state["due"] is None:
+                    state["due"] = now + state["delay"]
+                    print(
+                        f"{service} stopped; retrying in {state['delay']}s; check .runtime logs",
+                        flush=True,
+                    )
+
+                elif now >= state["due"]:
+                    start_service(service)
+                    state["started"] = now
+                    state["due"] = None
+                    state["delay"] = min(30, state["delay"] * 2)
             time.sleep(0.5)
     except KeyboardInterrupt:
         print("stopping pipeline", flush=True)
     finally:
         # closing the job terminates every service, including after a startup failure.
         api.CloseHandle(job)
-        for _, child in children:
+        for child in children.values():
             child.wait(timeout=10)
-        for log in logs:
-            log.close()
+        for log in logs.values():
+            if log:
+                log.close()
         lock.close()
     return 0
 

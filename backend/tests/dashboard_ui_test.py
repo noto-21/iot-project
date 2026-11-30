@@ -14,13 +14,10 @@ from dash import no_update
 from backend.api.routes import create_app
 from backend.ingestion.demo_source import demo_values
 from Webpage.dashboard import INITIAL_ROOMS, app, refresh_data, render_data
-from Webpage.data_client import ALERT_CACHE, snapshot
+from Webpage.data_client import snapshot
 
 
 class DashboardTests(unittest.TestCase):
-    def setUp(self):
-        ALERT_CACHE.clear()
-
     @patch.dict(os.environ, {"IOT_SAMI_TOKEN": "test-read-token"})
     def test_adapter_fetches_stored_readings_using_server_side_auth(self):
         now = "2026-11-29T10:00:00+00:00"
@@ -42,14 +39,16 @@ class DashboardTests(unittest.TestCase):
 
         def handler(request):
             requests.append(request)
-            if request.url.path == "/quality":
-                body = dict(accepted=4, rejected=0, duplicates=0, converted_readings=0)
-            elif request.url.path == "/alerts":
-                body = {"items": []}
-            elif request.url.path == "/readings/latest":
-                body = {"items": rows}
-            else:
-                body = {"items": [rows[0]]}
+            self.assertEqual(request.url.path, "/dashboard/snapshot")
+            body = dict(
+                latest=rows,
+                histories={r["device_id"]: [r] for r in rows},
+                generated_at=now,
+                alerts=[],
+                alerts_updated_at=now,
+                stale=False,
+                cache_age_seconds=0,
+            )
             return httpx.Response(200, json=body)
 
         client = httpx.Client(
@@ -61,7 +60,7 @@ class DashboardTests(unittest.TestCase):
             result = snapshot()
         self.assertEqual(len(result["rooms"]), 4)
         self.assertEqual(result["prediction_status"], "scored")
-        self.assertEqual(len(requests), 6)
+        self.assertEqual(len(requests), 1)
         self.assertTrue(
             all(r.headers["Authorization"] == "Bearer test-read-token" for r in requests)
         )
@@ -137,29 +136,6 @@ class DashboardTests(unittest.TestCase):
         self.assertIs(data, no_update)
         self.assertIn("refresh in progress", status)
         read.assert_not_called()
-
-    @patch.dict(os.environ, {"IOT_SAMI_TOKEN": "test-read-token"})
-    def test_alert_history_is_cached_and_failed_refresh_preserves_it(self):
-        from datetime import datetime, timezone
-        from unittest.mock import Mock
-
-        from Webpage.data_client import recent_alerts
-
-        client = Mock()
-        client.get.return_value = httpx.Response(
-            200,
-            json={"items": [{"id": "saved-alert"}]},
-            request=httpx.Request("GET", "http://test/alerts"),
-        )
-        first, first_stamp = recent_alerts(client, datetime.now(timezone.utc))
-        second, _ = recent_alerts(client, datetime.now(timezone.utc))
-        self.assertEqual(first, second)
-        client.get.assert_called_once()
-        ALERT_CACHE["test-read-token"]["checked"] -= 31
-        client.get.side_effect = httpx.ConnectError("unavailable")
-        retained, retained_stamp = recent_alerts(client, datetime.now(timezone.utc))
-        self.assertEqual(retained, first)
-        self.assertEqual(retained_stamp, first_stamp)
 
     def test_production_api_has_no_fake_write_routes(self):
         paths = create_app().openapi()["paths"]

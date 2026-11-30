@@ -3,6 +3,7 @@
 # file flow:
 # create the api -> select the read repository -> attach stream and historical route groups.
 
+from contextlib import asynccontextmanager
 from datetime import timezone
 
 from fastapi import FastAPI, HTTPException
@@ -10,6 +11,8 @@ from fastapi.responses import JSONResponse
 
 from backend.api.auth import TokenAuthenticator
 from backend.api.dashboard_batch import build_router as batch_router
+from backend.api.dashboard_snapshot import SnapshotQueue
+from backend.api.dashboard_snapshot import build_router as snapshot_router
 from backend.api.dashboard_stream import build_router as stream_router
 from backend.database.connection import StorageUnavailable
 from backend.database.database_read import DatabaseRead as Database
@@ -23,7 +26,14 @@ def create_app(
     database: Database | None = None, authenticator: TokenAuthenticator | None = None
 ) -> FastAPI:
     """build an isolated app; tests inject a temporary database."""
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        app.state.snapshots.close()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="home temperature api",
         version="0.1.0",
         description="live readings, derived features and explicit ml availability. no demo data is generated.",
@@ -64,6 +74,10 @@ def create_app(
             return value.astimezone(timezone.utc).isoformat() if value else None
 
         return store().readings(device_id, utc(start), utc(end))
+
+    # one shared refresh queue protects postgres from repeated browser polls.
+    app.state.snapshots = SnapshotQueue(store)
+    app.include_router(snapshot_router(app.state.snapshots))
 
     # both groups share the same repository and authentication dependencies.
     app.include_router(stream_router(store, latest_rows, selected))

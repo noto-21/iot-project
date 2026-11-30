@@ -55,6 +55,45 @@ class DatabaseRead:
                 )
                 return [self.to_contract(row) for row in reversed(cursor.fetchall())]
 
+    def dashboard_readings(self, limit=48):
+        """read at most 48 rows per registered sensor in one indexed batch."""
+        if not 1 <= limit <= 48:
+            raise ValueError("dashboard history limit must be 1..48")
+
+        with database_session() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    "select r.*,d.room_name from public.devices d "
+                    "cross join lateral (select * from public.readings "
+                    "where device_id=d.device_id order by measured_at desc limit %s) r "
+                    "where d.device_id=any(%s) order by d.device_id,r.measured_at",
+                    (limit, list(registered_devices())),
+                )
+                return [self.to_contract(row) for row in cursor.fetchall()]
+
+    def dashboard_alerts(self):
+        """read only eight recent alert events; do not count the full alert archive."""
+        with database_session() as connection:
+            with connection.cursor(row_factory=dict_row) as cursor:
+                cursor.execute(
+                    "with recent as (select a.* from public.alerts a "
+                    "where a.created_at >= now()-interval '10 minutes' "
+                    "and exists (select 1 from public.alert_readings l "
+                    "join public.readings r on r.id=l.reading_id and r.measured_at=l.measured_at "
+                    "where l.alert_id=a.id and r.device_id=any(%s)) "
+                    "order by a.created_at desc,a.id limit 8) "
+                    "select a.id,a.alert_type as type,a.message,a.created_at as timestamp, "
+                    "jsonb_agg(jsonb_build_object('device_id',r.device_id)) as evidence "
+                    "from recent a join public.alert_readings l on l.alert_id=a.id "
+                    "join public.readings r on r.id=l.reading_id and r.measured_at=l.measured_at "
+                    "group by a.id,a.alert_type,a.message,a.created_at order by a.created_at desc,a.id",
+                    (list(registered_devices()),),
+                )
+                return [
+                    dict(row, id=str(row["id"]), timestamp=row["timestamp"].isoformat())
+                    for row in cursor.fetchall()
+                ]
+
     def daily_summary(self, day_utc):
         """read the last persisted report for this utc day, or return an explicit absence."""
         with database_session() as connection:

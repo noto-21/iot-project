@@ -5,70 +5,29 @@
 # display-only snapshot.
 
 import os
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
-from threading import Lock
-from time import monotonic
 
 import httpx
 from dotenv import load_dotenv
 
-from backend.ingestion.devices import registered_devices
-
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env", override=False)
 API = "http://127.0.0.1:8060"
-ALERT_LOCK = Lock()
-ALERT_CACHE = {}  # recent alerts are secondary information, not part of the live sensor poll.
-
-
-def recent_alerts(client, now):
-    """refresh bounded alert history at most once per 30 seconds per api identity."""
-    token = os.environ["IOT_SAMI_TOKEN"]
-    with ALERT_LOCK:
-        cached = ALERT_CACHE.get(token)
-        if cached and monotonic() - cached["checked"] < 30:
-            return cached["items"], cached["updated_at"]
-        try:
-            response = client.get(
-                "/alerts",
-                params={"limit": 8, "start": (now - timedelta(minutes=10)).isoformat()},
-                timeout=5,
-            )
-            response.raise_for_status()
-            items = response.json()["items"]
-            updated_at = datetime.now(timezone.utc).isoformat()
-        except (httpx.HTTPError, KeyError, ValueError):
-            items = cached["items"] if cached else []
-            updated_at = cached["updated_at"] if cached else None
-        ALERT_CACHE[token] = dict(items=items, updated_at=updated_at, checked=monotonic())
-        return items, updated_at
 
 
 def snapshot():
     """adapt real route responses to the existing preview's display format."""
-    now = datetime.now(timezone.utc)
     headers = {"Authorization": "Bearer " + os.environ["IOT_SAMI_TOKEN"]}
-    with httpx.Client(base_url=API, headers=headers, timeout=20) as client:
-
-        def read(path, **params):
-            response = client.get(path, params=params)
-            response.raise_for_status()
-            return response.json()
-
-        # keep full-archive quality totals out of the two-second live poll.
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            latest_request = pool.submit(read, "/readings/latest")
-            alerts_request = pool.submit(recent_alerts, client, now)
-            histories = {
-                device: pool.submit(read, "/readings/recent", device_id=device, limit=48)
-                for device in registered_devices()
-            }
-            latest = latest_request.result()["items"]
-            alerts, alerts_updated_at = alerts_request.result()
-            recent = {device: request.result()["items"] for device, request in histories.items()}
-
+    with httpx.Client(base_url=API, headers=headers, timeout=15) as client:
+        # one cached api response replaces six simultaneous database-backed requests.
+        response = client.get("/dashboard/snapshot")
+        response.raise_for_status()
+        batch = response.json()
+        latest = batch["latest"]
+        recent = batch["histories"]
+        alerts = batch["alerts"]
+        alerts_updated_at = batch["alerts_updated_at"]
         now = datetime.now(timezone.utc)
 
         # adapt saved prediction fields; this server does not make a second prediction.
@@ -114,7 +73,9 @@ def snapshot():
     # the browser receives display data only. the bearer token remains on this server.
     return {
         "source": "cloud mqtt → supabase → dashboard api",
-        "generated_at": now.isoformat(),
+        "generated_at": batch["generated_at"],
+        "stale": batch.get("stale", False),
+        "cache_age_seconds": batch.get("cache_age_seconds", 0),
         "model_name": "isolation forest"
         if any("isolation" in (r.get("model_version") or "") for r in latest)
         else "warming up",
