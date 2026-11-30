@@ -1,0 +1,32 @@
+name: backend checks
+
+on: [push, pull_request]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: iot_test
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: iot_pipeline_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U iot_test -d iot_pipeline_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES_DSN: postgresql://iot_test:local_test_only@127.0.0.1:5432/iot_pipeline_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r backend/requirements-dev.txt
+      - run: python -m ruff check backend Webpage scripts data_source.py
+      - run: python -m ruff format --check backend Webpage scripts data_source.py
+      - run: python -B -m unittest discover -s backend/tests -p '*_test.py' -v

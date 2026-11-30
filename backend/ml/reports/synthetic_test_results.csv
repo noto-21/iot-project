@@ -1,0 +1,5 @@
+scenario,injected_rows,synthetic_recall,injected_vs_reference_roc_auc,injected_vs_reference_average_precision
+hot_spike,98,1.0,0.9990146258503402,0.5674303329997955
+cold_spike,98,1.0,0.9967574829931973,0.3042776128225565
+sustained_offset,2000,0.875,0.9737772000000001,0.6713847729058389
+stuck_sensor,2000,0.016,0.35958453333333334,0.04551740478997478

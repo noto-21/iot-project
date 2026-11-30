@@ -1,145 +1,161 @@
-"""
-This script simulates an IoT temperature sensor device.
-It generates temperature readings and publishes them to an MQTT broker.
+"""publish a generated year one reading at a time; resume when restarted.
+
+python -B data_source.py --generate-year --seed 20261202
+python -B data_source.py --dry-run --limit 5
+python -B data_source.py
+
+stop with ctrl+c. default replay keeps native source intervals and a checkpoint.
+--legacy explicitly selects the older two-second random-walk simulator.
 """
 
-import time
-import random
+import argparse
 import json
+import os
+import random
+import time
 from datetime import datetime, timezone
-from pprint import pp
+from pathlib import Path
+from threading import Event
+
 import paho.mqtt.client as mqtt
-from paho.mqtt.enums import CallbackAPIVersion
+from dotenv import load_dotenv
+
+from backend.ingestion.devices import registered_devices
+from backend.ingestion.year_replay import replay_year
+
+ROOT = Path(__file__).resolve().parent
 
 
-# Config
-with open(
-    file="ds_config.json",
-    mode="r",
-    encoding="utf-8"
-) as config_file:
-    config = json.load(config_file)
+def connect_publisher(config):
+    """load the private publisher identity and verify the cloud broker with tls."""
+    broker = config["mqtt"]
+    ready, accepted = Event(), []
+    client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2)
+    username = os.getenv("MQTT_PUBLISHER_USERNAME", broker.get("username"))
+    password = os.getenv("MQTT_PUBLISHER_PASSWORD", broker.get("password"))
+    if username:
+        client.username_pw_set(username, password)
+    port = int(os.getenv("MQTT_PORT", broker.get("port", 1883)))
+    if port == 8883 or os.getenv("MQTT_TLS", "").lower() == "true":
+        certificate = os.getenv("MQTT_CA_CERT")
+        client.tls_set(ca_certs=str(ROOT / certificate) if certificate else None)
 
-# Get configs
-sensor_config = config.get("sensor", {})
-mqtt_config = config.get("mqtt", {})
+    def connected(client, userdata, flags, reason, properties):
+        accepted.append(reason == 0)
+        ready.set()
 
-DEVICE_ID = sensor_config.get("device_id", "temp-sensor-001")
-BASE_TEMPERATURE = sensor_config.get("base_temperature", 22.0)
-VARIANCE = sensor_config.get("variance", 0.5)
-READING_INTERVAL = sensor_config.get("reading_interval", 2)
-
-# MQTT
-BROKER = mqtt_config.get("broker", "localhost")
-PORT = mqtt_config.get("port", 1883)
-TOPIC = f"iot/sensors/{DEVICE_ID}/temperature"
-USERNAME = mqtt_config.get("username", None)
-PASSWORD = mqtt_config.get("password", None)
-
-
-is_connected = False
-
-
-def generate_temperature(current_temp: float) -> float:
-    """
-    Simulates realistic temperature fluctuation
-
-    Args:
-        current_temp (float): The current temperature reading
-
-    Returns:
-        float: A simulated temperature reading
-    """
-    
-    fluctuation = random.uniform(-VARIANCE, VARIANCE)
-    new_temp = current_temp + fluctuation
-    
-    return round(new_temp, 2)
+    client.on_connect = connected
+    try:
+        client.connect(os.getenv("MQTT_HOST", broker.get("broker", "localhost")), port, 60)
+        client.loop_start()
+        if not ready.wait(10) or not accepted[0]:
+            raise RuntimeError("mqtt authentication rejected or timed out")
+        return client
+    except Exception:
+        client.disconnect()
+        client.loop_stop()
+        raise
 
 
-def on_connect(client, userdata, flags, rc, properties):
-    """
-    Callback for when client connects to broker.
-    Updated for Paho MQTT v2.0 to include properties parameter.
-
-    Args:
-        client: The MQTT client instance
-        userdata: The private user data
-        flags: Response flags sent by the broker
-        rc: The connection result
-        properties: MQTT v5.0 properties
-    """
-    global is_connected
-    
-    if rc == 0:
-        print(f"Connected to MQTT Broker at {BROKER}!")
-        is_connected = True
-    else:
-        print(f"Failed to connect, return code {rc}")
+def publish_legacy(publish, config, limit):
+    """retain the original simulator for explicit comparison runs only."""
+    temperatures = {key: device["base_temperature"] for key, device in registered_devices().items()}
+    sent = 0
+    while True:
+        for device in temperatures:
+            temperatures[device] = round(temperatures[device] + random.uniform(-0.5, 0.5), 2)
+            message = {
+                "device_id": device,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "metrics": {"temperature": temperatures[device], "units": "C"},
+                "status": "active",
+                "source": "fake",
+                "seed_batch": "live_four_devices",
+            }
+            publish(f"iot/sensors/{device}/temperature", message)
+            sent += 1
+            if limit and sent >= limit:
+                return
+        time.sleep(config["sensor"].get("reading_interval", 2))
 
 
 def main():
-    """
-    Generate sensor data and publish using MQTT
-    """
-    print(f"Starting IoT simulation for device: {DEVICE_ID}")
-    print("Press Ctrl+C to stop the simulation.\n")
-    
-    # Initialize MQTT client
-    client = mqtt.Client(callback_api_version=CallbackAPIVersion.VERSION2)
-    
-    if USERNAME and PASSWORD:
-        client.username_pw_set(USERNAME, PASSWORD)
-    
-    client.on_connect = on_connect
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--generate-year", action="store_true")
+    mode.add_argument("--year", type=Path, help="override the configured year file")
+    mode.add_argument("--legacy", action="store_true")
+    mode.add_argument("--demo", action="store_true", help="continuous basement fault demonstration")
+    parser.add_argument("--profile", choices=["model", "realistic"], default="model")
+    parser.add_argument("--seed", type=int, default=20261202)
+    parser.add_argument(
+        "--dry-run", action="store_true", help="preview without mqtt, waiting or checkpoint changes"
+    )
+    parser.add_argument("--limit", type=int, help="stop after this many rows")
+    parser.add_argument(
+        "--restart",
+        action="store_true",
+        help="explicitly restart the chosen dataset from its beginning",
+    )
+    args = parser.parse_args()
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be positive")
+    load_dotenv(ROOT / ".env", override=False)
+    config_path = ROOT / "ds_config.json"
+    config = json.loads(config_path.read_text())
+    if args.generate_year:
+        from scripts.generate_intel_year import generate
 
-    client.connect(BROKER, PORT, 60)
-    client.loop_start()  # Start the MQTT client loop in a separate thread
-    
-    if not is_connected:
-        print("Connecting to MQTT Broker...")
-        while not is_connected:
-            time.sleep(0.1)  # Wait for connection to establish
-    
-    current_temp = BASE_TEMPERATURE
-    
+        path = generate(realistic=args.profile == "realistic", seed=args.seed, random_faults=True)
+        config["simulation"] = {
+            "dataset": str(path.relative_to(ROOT)).replace("\\", "/"),
+            "mode": "paced_year_replay",
+            "seed": args.seed,
+            "profile": args.profile,
+        }
+        config_path.write_text(json.dumps(config, indent=4) + "\n")
+        print("year prepared; run python -B data_source.py to publish while the script is on")
+        return
+    year = args.year or (
+        Path(config["simulation"]["dataset"]) if config.get("simulation") else None
+    )
+    demo = args.demo or (
+        not args.year
+        and not args.legacy
+        and config.get("simulation", {}).get("mode") == "live_fault_demo"
+    )
+    if not demo and not args.legacy and year is None:
+        parser.error("generate a year first, or explicitly choose --legacy")
+    if args.dry_run:
+        if args.legacy:
+            parser.error("--dry-run previews a year dataset")
+        replay_year(ROOT / year, limit=args.limit or 5, dry_run=True, restart=args.restart)
+        return
+    client = connect_publisher(config)
+
+    def publish(topic, message):
+        result = client.publish(topic, json.dumps(message), qos=1)
+        result.wait_for_publish(timeout=10)
+        if not result.is_published():
+            raise RuntimeError("mqtt publication not acknowledged")
+
     try:
-        while True:
-            # Generate new data
-            current_temp = generate_temperature(current_temp)
-            timestamp = datetime.now(timezone.utc).isoformat()
-            
-            # Format as JSON payload
-            payload = {
-                "device_id": DEVICE_ID,
-                "timestamp": timestamp,
-                "metrics": {
-                    "temperature": current_temp,
-                    "units": "C"
-                },
-                "status": "inactive" if current_temp is None 
-                    or timestamp is None 
-                    or DEVICE_ID is None
-                    else "active"
-            }
-            
-            # Output data for transmission
-            json_payload = json.dumps(payload)
-            
-            client.publish(TOPIC, json_payload)
-            print(f"Published to {TOPIC}:")
-            pp(payload, indent=4)
-            
-            # Wait for next reading cycle
-            time.sleep(READING_INTERVAL)
-    
+        if demo:
+            from backend.ingestion.demo_source import publish_demo
+
+            publish_demo(publish, args.limit)
+        elif args.legacy:
+            publish_legacy(publish, config, args.limit)
+        else:
+            print(
+                "native intervals; ctrl+c pauses; next launch resumes. experimental live ml is enabled by backend configuration."
+            )
+            replay_year(ROOT / year, publish=publish, limit=args.limit, restart=args.restart)
     except KeyboardInterrupt:
-        print("\nSimulation stopped by user.")
-    
+        print("publisher paused; acknowledged progress is saved")
     finally:
-        client.loop_stop()  # Stop the MQTT client loop
-        client.disconnect()  # Disconnect from the broker
-        print("Disconnected from MQTT Broker.")
+        client.disconnect()
+        client.loop_stop()
 
 
 if __name__ == "__main__":

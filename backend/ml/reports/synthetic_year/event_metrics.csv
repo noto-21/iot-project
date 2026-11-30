@@ -1,0 +1,3 @@
+model,events,detected,event_recall,median_detected_delay_seconds
+random_forest,218,218,1.0,131.24582900000001
+xgboost,218,218,1.0,129.222342

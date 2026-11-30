@@ -1,0 +1,261 @@
+{
+  "status": "offline_candidates_not_deployed",
+  "zip": "SmartHome-IoT-Federated-Anomaly-Dataset.zip",
+  "source_rows": 7005585,
+  "usable_temperature_rows": 6901808,
+  "time_boundaries": {
+    "train": [
+      "2025-12-09 11:53:20.280267+00:00",
+      "2026-01-16 00:00:00+00:00"
+    ],
+    "validation": [
+      "2026-01-16 00:05:00+00:00",
+      "2026-01-19 00:00:00+00:00"
+    ],
+    "test": [
+      "2026-01-19 00:05:00+00:00",
+      "2026-02-04 09:00:08.029186+00:00"
+    ]
+  },
+  "timezone_assumption": "utc; source has no documented timezone",
+  "temperature_fault_types": [
+    "dht_cooldown",
+    "dht_dropout",
+    "dht_fail",
+    "dht_heat_spike",
+    "dht_read_fail",
+    "sensor_read_failure"
+  ],
+  "features": [
+    "temperature_c",
+    "change_since_previous_c",
+    "rate_c_per_minute",
+    "rolling_average_c",
+    "deviation_from_average_c",
+    "other_rooms_average_c",
+    "difference_from_other_rooms_c",
+    "rolling_std_5min_c",
+    "rolling_range_5min_c",
+    "unchanged_seconds",
+    "seconds_since_previous",
+    "other_rooms_count",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "device"
+  ],
+  "training_sampling": "all usable positives and up to 50000 normals per device; holdouts not balanced",
+  "validation_winners": {
+    "broad": "random_forest",
+    "temperature": "random_forest"
+  },
+  "validation_metrics": [
+    {
+      "task": "temperature",
+      "model": "random_forest",
+      "threshold": 0.00625,
+      "precision": 0.0249609984399376,
+      "recall": 0.24615384615384617,
+      "f1": 0.0453257790368272,
+      "roc_auc": 0.6182459829571473,
+      "pr_auc_ap": 0.00564071122007066,
+      "training_and_validation_seconds": 7.25268760000472
+    },
+    {
+      "task": "temperature",
+      "model": "xgboost",
+      "threshold": 0.00039281017961911857,
+      "precision": 0.014290693621470896,
+      "recall": 0.21025641025641026,
+      "f1": 0.026762402088772844,
+      "roc_auc": 0.7208053452925541,
+      "pr_auc_ap": 0.002749376494813772,
+      "training_and_validation_seconds": 4.882545599990408
+    },
+    {
+      "task": "broad",
+      "model": "random_forest",
+      "threshold": 0.0,
+      "precision": 0.0021726145161101414,
+      "recall": 1.0,
+      "f1": 0.004335808990668077,
+      "roc_auc": 0.4534893492390998,
+      "pr_auc_ap": 0.0018858656093405793,
+      "training_and_validation_seconds": 14.16444429999683
+    },
+    {
+      "task": "broad",
+      "model": "xgboost",
+      "threshold": 7.293553062481806e-05,
+      "precision": 0.002261193984058122,
+      "recall": 0.9932614555256065,
+      "f1": 0.0045121159803597445,
+      "roc_auc": 0.3648899567620444,
+      "pr_auc_ap": 0.001610009477721713,
+      "training_and_validation_seconds": 4.7465658000000985
+    }
+  ],
+  "test_metrics": [
+    {
+      "task": "temperature",
+      "model": "random_forest",
+      "threshold": 0.00625,
+      "rows": 1859756,
+      "positives": 124,
+      "prevalence": 6.667541333379217e-05,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "roc_auc": 0.49936788568921164,
+      "pr_auc_ap": 6.667541333379217e-05,
+      "accuracy": 0.9992536655346185,
+      "balanced_accuracy": 0.4996601478141912,
+      "mcc": -0.00021295631647669127,
+      "specificity": 0.9993202956283824,
+      "false_positive_rate": 0.0006797043716176103,
+      "false_alarms_per_1000_normal": 0.6797043716176103,
+      "negative_predictive_value": 0.9999332792392972,
+      "brier_score": 6.676834588847178e-05,
+      "log_loss": 0.0024132051415224503,
+      "flagged_fraction": 0.000679659052047688,
+      "tn": 1858368,
+      "fp": 1264,
+      "fn": 124,
+      "tp": 0
+    },
+    {
+      "task": "temperature",
+      "model": "xgboost",
+      "threshold": 0.00039281017961911857,
+      "rows": 1859756,
+      "positives": 124,
+      "prevalence": 6.667541333379217e-05,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "roc_auc": 0.21566434788207836,
+      "pr_auc_ap": 5.163803704845017e-05,
+      "accuracy": 0.9992283934021452,
+      "balanced_accuracy": 0.49964751090538345,
+      "mcc": -0.00021688215837242485,
+      "specificity": 0.9992950218107669,
+      "false_positive_rate": 0.0007049781892331386,
+      "false_alarms_per_1000_normal": 0.7049781892331386,
+      "negative_predictive_value": 0.9999332775519318,
+      "brier_score": 6.667751586064696e-05,
+      "log_loss": 0.0008282156195491552,
+      "flagged_fraction": 0.0007049311845209802,
+      "tn": 1858321,
+      "fp": 1311,
+      "fn": 124,
+      "tp": 0
+    },
+    {
+      "task": "broad",
+      "model": "random_forest",
+      "threshold": 0.0,
+      "rows": 1888864,
+      "positives": 29232,
+      "prevalence": 0.015475968624527759,
+      "precision": 0.015475968624527759,
+      "recall": 1.0,
+      "f1": 0.030480226224339137,
+      "roc_auc": 0.4953118015421756,
+      "pr_auc_ap": 0.015987434008682747,
+      "accuracy": 0.015475968624527759,
+      "balanced_accuracy": 0.5,
+      "mcc": 0.0,
+      "specificity": 0.0,
+      "false_positive_rate": 1.0,
+      "false_alarms_per_1000_normal": 1000.0,
+      "negative_predictive_value": 0.0,
+      "brier_score": 0.030312289259431885,
+      "log_loss": 0.3809380038330035,
+      "flagged_fraction": 1.0,
+      "tn": 0,
+      "fp": 1859632,
+      "fn": 0,
+      "tp": 29232
+    },
+    {
+      "task": "broad",
+      "model": "xgboost",
+      "threshold": 7.293553062481806e-05,
+      "rows": 1888864,
+      "positives": 29232,
+      "prevalence": 0.015475968624527759,
+      "precision": 0.015523353944637516,
+      "recall": 0.9863505747126436,
+      "f1": 0.03056566030275195,
+      "roc_auc": 0.5410469174969755,
+      "pr_auc_ap": 0.016801553429350982,
+      "accuracy": 0.03171377081674488,
+      "balanced_accuracy": 0.5015290906894544,
+      "mcc": 0.002949255532033967,
+      "specificity": 0.016707606666265154,
+      "false_positive_rate": 0.9832923933337349,
+      "false_alarms_per_1000_normal": 983.2923933337348,
+      "negative_predictive_value": 0.9873208554450411,
+      "brier_score": 0.04957081004977226,
+      "log_loss": 0.18926875293254852,
+      "flagged_fraction": 0.9833397216528029,
+      "tn": 31070,
+      "fp": 1828562,
+      "fn": 399,
+      "tp": 28833
+    }
+  ],
+  "event_metrics": [
+    {
+      "task": "broad",
+      "model": "random_forest",
+      "events": 221,
+      "events_detected": 221,
+      "event_recall": 1.0,
+      "median_detected_delay_seconds": 0.0
+    },
+    {
+      "task": "broad",
+      "model": "xgboost",
+      "events": 221,
+      "events_detected": 221,
+      "event_recall": 1.0,
+      "median_detected_delay_seconds": 0.0
+    },
+    {
+      "task": "temperature",
+      "model": "random_forest",
+      "events": 2,
+      "events_detected": 0,
+      "event_recall": 0.0,
+      "median_detected_delay_seconds": null
+    },
+    {
+      "task": "temperature",
+      "model": "xgboost",
+      "events": 2,
+      "events_detected": 0,
+      "event_recall": 0.0,
+      "median_detected_delay_seconds": null
+    }
+  ],
+  "standardizer_parity_checks": 20,
+  "versions": {
+    "scikit-learn": "1.9.1",
+    "xgboost": "3.4.1",
+    "pandas": "3.0.2",
+    "numpy": "2.4.4"
+  },
+  "limitations": [
+    "dataset labels include authored injections",
+    "invalid temperatures excluded from ml and audited separately",
+    "non-temperature faults are not observable in the current payload",
+    "single building; same-device temporal holdout",
+    "no labeled stuck-temperature class",
+    "weighted scores are not calibrated probabilities",
+    "pi ids do not establish real room mappings"
+  ],
+  "deployment_approved": false,
+  "split_design": "event-coverage cutoffs chosen before model fitting; initial 70/15/15 had no usable temperature positives in test"
+}

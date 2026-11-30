@@ -1,0 +1,79 @@
+{
+  "dataset": "realistic_rooms_365d_seed20261131.csv",
+  "is_synthetic": true,
+  "test_start": "2025-11-07 06:05:00+00:00",
+  "test_end_exclusive": "2026-01-01 00:00:00+00:00",
+  "model_training_dataset": "earlier broader synthetic year",
+  "retrained": false,
+  "thresholds_changed": false,
+  "predictor_columns": [
+    "temperature_c",
+    "change_since_previous_c",
+    "rate_c_per_minute",
+    "rolling_average_c",
+    "deviation_from_average_c",
+    "other_rooms_average_c",
+    "difference_from_other_rooms_c",
+    "rolling_std_5min_c",
+    "rolling_range_5min_c",
+    "unchanged_seconds",
+    "seconds_since_previous",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "device"
+  ],
+  "test_metrics": [
+    {
+      "model": "random_forest",
+      "threshold": 0.43455054598112963,
+      "readings": 354842,
+      "positive_rows": 3959,
+      "precision": 0.15118110236220472,
+      "recall": 0.21823692851730234,
+      "f1": 0.17862311350010338,
+      "roc_auc": 0.6698730532890206,
+      "pr_auc_ap": 0.17586233036086799,
+      "tp": 864,
+      "fp": 4851,
+      "fn": 3095,
+      "tn": 346032,
+      "false_alarms_per_1000_normal": 13.825121194244236
+    },
+    {
+      "model": "xgboost",
+      "threshold": 0.8291969299316406,
+      "readings": 354842,
+      "positive_rows": 3959,
+      "precision": 0.04155563557796183,
+      "recall": 0.29148774943167466,
+      "f1": 0.07274102556021306,
+      "roc_auc": 0.6761668937331853,
+      "pr_auc_ap": 0.145672484630563,
+      "tp": 1154,
+      "fp": 26616,
+      "fn": 2805,
+      "tn": 324267,
+      "false_alarms_per_1000_normal": 75.8543446105967
+    }
+  ],
+  "event_metrics": [
+    {
+      "model": "random_forest",
+      "events": 99,
+      "detected": 68,
+      "recall": 0.6868686868686869,
+      "median_detected_delay_seconds": 104.5813765
+    },
+    {
+      "model": "xgboost",
+      "events": 99,
+      "detected": 75,
+      "recall": 0.7575757575757576,
+      "median_detected_delay_seconds": 84.891148
+    }
+  ],
+  "deployment_approved": false,
+  "note": "transfer check on a new generator with subtler faults; not household accuracy"
+}

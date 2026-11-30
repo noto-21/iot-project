@@ -1,0 +1,171 @@
+{
+  "status": "offline_candidate_not_deployed",
+  "source_file": "IndEnv-minute.csv",
+  "source_sha256": "b81e47d38cd8655e3cc6993f37bdfd3b0c7ca61d0617f7289b41469825fb3d90",
+  "seed": 42,
+  "cleaning_counts": {
+    "raw_timestamp_rows": 518792,
+    "raw_room_measurements": 2075168,
+    "invalid_timestamp_rows": 0,
+    "duplicate_timestamp_rows_removed": 0,
+    "calendar_timestamp_rows": 525600,
+    "observed_valid_room_measurements": 2074392,
+    "short_gap_values_filled_for_context": 3268,
+    "unfilled_room_values": 24740,
+    "complete_observed_timestamp_rows": 518598,
+    "complete_context_timestamp_rows_after_fill": 519415
+  },
+  "quality_audit": [
+    {
+      "room": "basement",
+      "missing_or_nonnumeric": 164,
+      "nonfinite": 0,
+      "impossible_temperature": 0,
+      "retained_observed": 518628,
+      "below_5c_review_only": 1683
+    },
+    {
+      "room": "kitchen",
+      "missing_or_nonnumeric": 164,
+      "nonfinite": 0,
+      "impossible_temperature": 0,
+      "retained_observed": 518628,
+      "below_5c_review_only": 1716
+    },
+    {
+      "room": "living room",
+      "missing_or_nonnumeric": 164,
+      "nonfinite": 0,
+      "impossible_temperature": 0,
+      "retained_observed": 518628,
+      "below_5c_review_only": 1784
+    },
+    {
+      "room": "bedroom",
+      "missing_or_nonnumeric": 164,
+      "nonfinite": 0,
+      "impossible_temperature": 0,
+      "retained_observed": 518628,
+      "below_5c_review_only": 1784
+    }
+  ],
+  "split_counts": [
+    {
+      "split": "train",
+      "eligible_rows": 1449020,
+      "first_utc": "2013-07-01 04:03:00+00:00",
+      "last_utc": "2014-03-13 16:01:00+00:00",
+      "rows_with_imputed_context": 7600
+    },
+    {
+      "split": "validation",
+      "eligible_rows": 315012,
+      "first_utc": "2014-03-13 16:07:00+00:00",
+      "last_utc": "2014-05-07 10:01:00+00:00",
+      "rows_with_imputed_context": 1232
+    },
+    {
+      "split": "test",
+      "eligible_rows": 310236,
+      "first_utc": "2014-05-07 10:07:00+00:00",
+      "last_utc": "2014-07-01 04:01:00+00:00",
+      "rows_with_imputed_context": 1308
+    }
+  ],
+  "sample_counts": {
+    "train": 60000,
+    "validation": 20000,
+    "test": 30000
+  },
+  "model_parameters": {
+    "n_estimators": 200,
+    "max_samples": 1024
+  },
+  "threshold": 0.5424943061347407,
+  "validation_choice": {
+    "candidate": 2.0,
+    "n_estimators": 200.0,
+    "max_samples": 1024.0,
+    "training_quantile": 0.98,
+    "threshold": 0.5424943061347407,
+    "reference_flag_rate": 0.03395,
+    "hot_spike_recall": 1.0,
+    "cold_spike_recall": 1.0,
+    "sustained_offset_recall": 0.7465,
+    "stuck_sensor_recall": 0.014,
+    "mean_synthetic_recall": 0.690125,
+    "selection_objective": 0.622225
+  },
+  "test_reference_flag_rate": 0.056666666666666664,
+  "synthetic_test_results": [
+    {
+      "scenario": "hot_spike",
+      "injected_rows": 98,
+      "synthetic_recall": 1.0,
+      "injected_vs_reference_roc_auc": 0.9990146258503402,
+      "injected_vs_reference_average_precision": 0.5674303329997955
+    },
+    {
+      "scenario": "cold_spike",
+      "injected_rows": 98,
+      "synthetic_recall": 1.0,
+      "injected_vs_reference_roc_auc": 0.9967574829931973,
+      "injected_vs_reference_average_precision": 0.3042776128225565
+    },
+    {
+      "scenario": "sustained_offset",
+      "injected_rows": 2000,
+      "synthetic_recall": 0.875,
+      "injected_vs_reference_roc_auc": 0.9737772000000001,
+      "injected_vs_reference_average_precision": 0.6713847729058389
+    },
+    {
+      "scenario": "stuck_sensor",
+      "injected_rows": 2000,
+      "synthetic_recall": 0.016,
+      "injected_vs_reference_roc_auc": 0.35958453333333334,
+      "injected_vs_reference_average_precision": 0.04551740478997478
+    }
+  ],
+  "feature_columns": [
+    "temperature_c",
+    "rate_c_per_minute",
+    "rolling_average_c",
+    "deviation_from_average_c",
+    "other_rooms_average_c",
+    "difference_from_other_rooms_c",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "room"
+  ],
+  "room_source_columns": {
+    "living room": "IndEnv_RoomTempLRTemp",
+    "bedroom": "IndEnv_RoomTempMBRTemp",
+    "kitchen": "IndEnv_RoomTempKitchenTemp",
+    "basement": "IndEnv_RoomTempBasementNE"
+  },
+  "cleaning_policy": {
+    "temperature_bounds_c": [
+      -40,
+      85
+    ],
+    "grid": "1min right-labeled right-closed last",
+    "forward_fill_limit_minutes": 5,
+    "imputed_targets_used": false
+  },
+  "versions": {
+    "numpy": "2.4.4",
+    "pandas": "3.0.2",
+    "scikit-learn": "1.9.1",
+    "joblib": "1.6.0"
+  },
+  "limitations": [
+    "no verified real anomaly labels",
+    "single historical building",
+    "minute cadence differs from live 2-second cadence",
+    "stuck-sensor features may require additional engineering",
+    "plausible near-zero values retained for review"
+  ]
+}

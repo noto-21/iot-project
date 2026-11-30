@@ -1,0 +1,217 @@
+{
+  "status": "offline_benchmark_not_deployed",
+  "source": "datasets-release-v3 / intel / not-interpolated / temperature",
+  "license": "CC BY-SA 4.0",
+  "raw_rows": 741414,
+  "usable_rows": 741414,
+  "unique_base_sensor_time_keys": 123569,
+  "fitting_rows": 150000,
+  "normal_fitting_rows_for_isolation_forest": 123416,
+  "split_counts": [
+    {
+      "split": "train",
+      "rows": 518958,
+      "positives": 91972,
+      "positive_fraction": 0.1772243611236362
+    },
+    {
+      "split": "validation",
+      "rows": 104196,
+      "positives": 15086,
+      "positive_fraction": 0.1447848285922684
+    },
+    {
+      "split": "test",
+      "rows": 117546,
+      "positives": 20168,
+      "positive_fraction": 0.17157538325421537
+    }
+  ],
+  "boundaries": {
+    "train": [
+      "2004-02-29 00:00:18+00:00",
+      "2004-03-04 21:35:52.800000+00:00"
+    ],
+    "validation": [
+      "2004-03-04 21:40:52.800000+00:00",
+      "2004-03-05 22:47:47.400000+00:00"
+    ],
+    "test": [
+      "2004-03-05 22:52:47.400000+00:00",
+      "2004-03-06 23:59:42.000001+00:00"
+    ]
+  },
+  "validation_winner": "xgboost",
+  "selected_candidates": [
+    {
+      "candidate": 7,
+      "model": "xgboost",
+      "parameters": "{\"n_estimators\": 300, \"max_depth\": 6, \"learning_rate\": 0.1}",
+      "threshold": 0.9685045480728149,
+      "precision": 0.9851672060409924,
+      "recall": 0.9685801405276415,
+      "f1": 0.9768032622501504,
+      "roc_auc": 0.9986159515207116,
+      "pr_auc_ap": 0.9958440209927096,
+      "fit_and_validation_seconds": 8.997315000015078
+    },
+    {
+      "candidate": 3,
+      "model": "random_forest",
+      "parameters": "{\"n_estimators\": 200, \"max_depth\": null, \"min_samples_leaf\": 8}",
+      "threshold": 0.6306931179242404,
+      "precision": 0.9787604690117253,
+      "recall": 0.9683149940342038,
+      "f1": 0.9735097131051947,
+      "roc_auc": 0.9979828179359298,
+      "pr_auc_ap": 0.9945604492195347,
+      "fit_and_validation_seconds": 51.24542589997873
+    },
+    {
+      "candidate": 8,
+      "model": "isolation_forest",
+      "parameters": "{\"n_estimators\": 100, \"max_samples\": 256}",
+      "threshold": 0.4931215904534688,
+      "precision": 0.6281949515796158,
+      "recall": 0.7868885058995094,
+      "f1": 0.6986434393667421,
+      "roc_auc": 0.9435657692514661,
+      "pr_auc_ap": 0.625028552105725,
+      "fit_and_validation_seconds": 2.4999618000001647
+    }
+  ],
+  "test_metrics": [
+    {
+      "model": "xgboost",
+      "candidate": 7,
+      "threshold": 0.9685045480728149,
+      "rows": 117546,
+      "positives": 20168,
+      "prevalence": 0.17157538325421537,
+      "precision": 0.9906518054342801,
+      "recall": 0.9563169377231258,
+      "f1": 0.9731816232308197,
+      "roc_auc": 0.9995549797238533,
+      "pr_auc_ap": 0.9979839594878246,
+      "accuracy": 0.9909567318326442,
+      "balanced_accuracy": 0.9772239662018245,
+      "mcc": 0.9679628152294465,
+      "specificity": 0.9981309946805234,
+      "false_alarms_per_1000_normal": 1.8690053194766785,
+      "flagged_fraction": 0.1656287751178262,
+      "tp": 19287,
+      "fp": 182,
+      "fn": 881,
+      "tn": 97196
+    },
+    {
+      "model": "random_forest",
+      "candidate": 3,
+      "threshold": 0.6306931179242404,
+      "rows": 117546,
+      "positives": 20168,
+      "prevalence": 0.17157538325421537,
+      "precision": 0.9837878408806605,
+      "recall": 0.9748611662038873,
+      "f1": 0.979304161581949,
+      "roc_auc": 0.9995274923447167,
+      "pr_auc_ap": 0.9981435893704589,
+      "accuracy": 0.9929304272369965,
+      "balanced_accuracy": 0.9857669629824095,
+      "mcc": 0.9750561243844825,
+      "specificity": 0.9966727597609316,
+      "false_alarms_per_1000_normal": 3.327240239068373,
+      "flagged_fraction": 0.1700185459309547,
+      "tp": 19661,
+      "fp": 324,
+      "fn": 507,
+      "tn": 97054
+    },
+    {
+      "model": "isolation_forest",
+      "candidate": 8,
+      "threshold": 0.4931215904534688,
+      "rows": 117546,
+      "positives": 20168,
+      "prevalence": 0.17157538325421537,
+      "precision": 0.7681020088043313,
+      "recall": 0.7526775089250297,
+      "f1": 0.7603115374020185,
+      "roc_auc": 0.9536317449291953,
+      "pr_auc_ap": 0.6640765744156956,
+      "accuracy": 0.9185765572626886,
+      "balanced_accuracy": 0.8528067451791038,
+      "mcc": 0.7113291444748495,
+      "specificity": 0.9529359814331779,
+      "false_alarms_per_1000_normal": 47.06401856682208,
+      "flagged_fraction": 0.16812992360437615,
+      "tp": 15180,
+      "fp": 4583,
+      "fn": 4988,
+      "tn": 92795
+    }
+  ],
+  "event_metrics": [
+    {
+      "model": "isolation_forest",
+      "events": 888,
+      "left_censored_excluded": 14,
+      "events_detected": 888,
+      "event_recall": 1.0,
+      "median_detected_delay_seconds": 0.0
+    },
+    {
+      "model": "random_forest",
+      "events": 888,
+      "left_censored_excluded": 14,
+      "events_detected": 888,
+      "event_recall": 1.0,
+      "median_detected_delay_seconds": 0.0
+    },
+    {
+      "model": "xgboost",
+      "events": 888,
+      "left_censored_excluded": 14,
+      "events_detected": 888,
+      "event_recall": 1.0,
+      "median_detected_delay_seconds": 0.0
+    }
+  ],
+  "feature_columns": [
+    "temperature_c",
+    "change_since_previous_c",
+    "rate_c_per_minute",
+    "rolling_average_c",
+    "deviation_from_average_c",
+    "other_rooms_average_c",
+    "difference_from_other_rooms_c",
+    "rolling_std_5min_c",
+    "rolling_range_5min_c",
+    "unchanged_seconds",
+    "seconds_since_previous",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "device"
+  ],
+  "standardizer_parity_checks": 60,
+  "cross_split_key_overlap": 0,
+  "versions": {
+    "numpy": "2.4.4",
+    "pandas": "3.0.2",
+    "scikit-learn": "1.9.1",
+    "xgboost": "3.4.1"
+  },
+  "deployment_approved": false,
+  "limitations": [
+    "researcher-injected labels",
+    "scenario copies reuse base recordings",
+    "same-sensor temporal holdout",
+    "short one-week source coverage",
+    "timezone assumed utc",
+    "different cadence/building/device identities from live system",
+    "isolation forest fits labeled-normal training rows",
+    "classification scores are not calibrated probabilities"
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "model_version": "synthetic-year-xgboost-v1",
+  "status": "experimental",
+  "sha256": "6154c1a8d39aff81c2c6156da3b7a7406b9b08d8bd38e1ba2185f5b0efc3dbe1",
+  "source_artifact": "synthetic_year_xgboost.joblib",
+  "threshold": 0.8291969299316406,
+  "limitations": "trained on simulated faults; real home performance is not established",
+  "live_integration_authorized": true,
+  "training_status": "trained_experimental",
+  "evaluation_status": "offline_synthetic_test",
+  "feature_columns": [
+    "temperature_c",
+    "change_since_previous_c",
+    "rate_c_per_minute",
+    "rolling_average_c",
+    "deviation_from_average_c",
+    "other_rooms_average_c",
+    "difference_from_other_rooms_c",
+    "rolling_std_5min_c",
+    "rolling_range_5min_c",
+    "unchanged_seconds",
+    "seconds_since_previous",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "device"
+  ],
+  "evaluation_report": "backend/ml/reports/synthetic_year/results.md"
+}

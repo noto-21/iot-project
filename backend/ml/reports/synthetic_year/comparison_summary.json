@@ -1,0 +1,161 @@
+{
+  "status": "synthetic_year_offline_only",
+  "source_rows": 2366907,
+  "fitting_rows": 150000,
+  "is_synthetic": true,
+  "calendar_days": 365,
+  "sensor_count": 4,
+  "source_seed": 20261130,
+  "boundaries": {
+    "train": [
+      "2025-01-01 00:05:00+00:00",
+      "2025-09-13 12:00:00+00:00"
+    ],
+    "validation": [
+      "2025-09-13 12:05:00+00:00",
+      "2025-11-07 06:00:00+00:00"
+    ],
+    "test": [
+      "2025-11-07 06:05:00+00:00",
+      "2026-01-01 00:00:00+00:00"
+    ]
+  },
+  "cross_boundary_events_excluded": 1,
+  "split_counts": [
+    {
+      "split": "train",
+      "rows": 1657737,
+      "positives": 40800,
+      "prevalence": 0.024611865452722596
+    },
+    {
+      "split": "validation",
+      "rows": 354067,
+      "positives": 8425,
+      "prevalence": 0.023794931467773048
+    },
+    {
+      "split": "test",
+      "rows": 354972,
+      "positives": 8426,
+      "prevalence": 0.02373708348827513
+    }
+  ],
+  "feature_columns": [
+    "temperature_c",
+    "change_since_previous_c",
+    "rate_c_per_minute",
+    "rolling_average_c",
+    "deviation_from_average_c",
+    "other_rooms_average_c",
+    "difference_from_other_rooms_c",
+    "rolling_std_5min_c",
+    "rolling_range_5min_c",
+    "unchanged_seconds",
+    "seconds_since_previous",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "device"
+  ],
+  "validation_winner": "xgboost",
+  "selected_candidates": [
+    {
+      "candidate": 3,
+      "model": "xgboost",
+      "parameters": "{\"n_estimators\": 300, \"max_depth\": 6, \"learning_rate\": 0.1}",
+      "threshold": 0.8291969299316406,
+      "precision": 0.9407241716762198,
+      "recall": 0.7986943620178042,
+      "f1": 0.8639106432147902,
+      "roc_auc": 0.9691523058703455,
+      "pr_auc_ap": 0.8790377157755036,
+      "fit_validation_seconds": 18.545945699996082
+    },
+    {
+      "candidate": 0,
+      "model": "random_forest",
+      "parameters": "{\"n_estimators\": 100, \"max_depth\": 16, \"min_samples_leaf\": 2}",
+      "threshold": 0.43455054598112963,
+      "precision": 0.9129421442281327,
+      "recall": 0.7903857566765579,
+      "f1": 0.8472549144347604,
+      "roc_auc": 0.9683692186476471,
+      "pr_auc_ap": 0.8668072302282235,
+      "fit_validation_seconds": 60.50259309998364
+    }
+  ],
+  "test_metrics": [
+    {
+      "model": "xgboost",
+      "threshold": 0.8291969299316406,
+      "rows": 354972,
+      "positives": 8426,
+      "prevalence": 0.02373708348827513,
+      "precision": 0.9193794154315003,
+      "recall": 0.7876809874198908,
+      "f1": 0.8484499840204538,
+      "roc_auc": 0.9679774857860828,
+      "pr_auc_ap": 0.8718503073930384,
+      "accuracy": 0.9933205999346427,
+      "balanced_accuracy": 0.8930007783474827,
+      "mcc": 0.8476969395454788,
+      "specificity": 0.9983205692750746,
+      "false_alarms_per_1000_normal": 1.6794307249254068,
+      "flagged_fraction": 0.02033681529810802,
+      "tp": 6637,
+      "fp": 582,
+      "fn": 1789,
+      "tn": 345964
+    },
+    {
+      "model": "random_forest",
+      "threshold": 0.43455054598112963,
+      "rows": 354972,
+      "positives": 8426,
+      "prevalence": 0.02373708348827513,
+      "precision": 0.9008321775312067,
+      "recall": 0.770828388321861,
+      "f1": 0.8307751343054489,
+      "roc_auc": 0.9655157592861797,
+      "pr_auc_ap": 0.8633340344970213,
+      "accuracy": 0.9925458909435111,
+      "balanced_accuracy": 0.8843825850816163,
+      "mcc": 0.8296141993756772,
+      "specificity": 0.9979367818413717,
+      "false_alarms_per_1000_normal": 2.063218158628292,
+      "flagged_fraction": 0.02031146118567098,
+      "tp": 6495,
+      "fp": 715,
+      "fn": 1931,
+      "tn": 345831
+    }
+  ],
+  "event_metrics": [
+    {
+      "model": "random_forest",
+      "events": 218,
+      "detected": 218,
+      "event_recall": 1.0,
+      "median_detected_delay_seconds": 131.24582900000001
+    },
+    {
+      "model": "xgboost",
+      "events": 218,
+      "detected": 218,
+      "event_recall": 1.0,
+      "median_detected_delay_seconds": 129.222342
+    }
+  ],
+  "parity_checks": 20,
+  "cross_split_event_overlap": 0,
+  "deployment_approved": false,
+  "limitations": [
+    "same synthetic generator across splits",
+    "annual variation is assumed from one-week source",
+    "not real-home accuracy",
+    "native Intel-style cadence differs from two-second live publishing",
+    "synthetic device/profile association is not physical room identity"
+  ]
+}
