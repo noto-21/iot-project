@@ -1,8 +1,4 @@
-"""run the frozen experimental model; training never runs in the subscriber."""
-
-# file flow:
-# verify and cache the saved model -> check context -> score features -> apply a separate
-# alert tolerance.
+"""run the saved model without training it during live processing."""
 
 import json
 import os
@@ -12,15 +8,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1] / "artifacts"
 
 
-# compatibility policy for earlier models and rollback comparisons.
-# the deployed isolation forest uses baseline_alert_decision below.
+# alert rule for older models; the deployed forest uses baseline_alert_decision().
 def alert_decision(score, score_threshold, features):
-    """apply a transparent alert rule after prediction; never change the raw model score."""
     import math
 
     tolerance = float(os.getenv("IOT_ANOMALY_MIN_DEVIATION_C", "2"))
     if not math.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("IOT_ANOMALY_MIN_DEVIATION_C must be a positive finite number")
+
+    # require at least two fresh peer sensors to calculate the house average.
     peers = features.get("other_rooms_count", 0)
     peer_mean = features.get("other_rooms_average_c")
     enough = peers >= 2 and peer_mean is not None
@@ -28,6 +24,8 @@ def alert_decision(score, score_threshold, features):
     deviation = abs(features["temperature_c"] - baseline) if enough else None
     model_flag = score >= score_threshold
     flagged = bool(model_flag and enough and deviation >= tolerance)
+
+    # preserve the model flag, final alert decision and reason.
     return dict(
         is_anomaly=flagged,
         model_is_anomaly=model_flag,
@@ -45,20 +43,20 @@ def alert_decision(score, score_threshold, features):
     )
 
 
+# combine the isolation forest prediction with the room's temperature deviation.
 def baseline_alert_decision(score, score_threshold, features):
-    """combine the raw forest decision with deviation from this room's frozen baseline."""
     import math
 
+    # read the minimum deviation from settings, defaulting to 2 degrees celsius.
     tolerance = float(os.getenv("IOT_ANOMALY_MIN_DEVIATION_C", "2"))
     if not math.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("IOT_ANOMALY_MIN_DEVIATION_C must be a positive finite number")
 
-    # a high raw score and a meaningful temperature deviation are separate conditions.
     deviation = abs(features["deviation_from_baseline_c"])
-    model_flag = score >= score_threshold
-    flagged = bool(model_flag and deviation >= tolerance)
+    model_flag = score >= score_threshold  # check the saved model cutoff
+    flagged = bool(model_flag and deviation >= tolerance)  # both conditions must pass
 
-    # house average is displayed as context; the alert uses this room's baseline.
+    # calculate the house average for display, not for the final alert decision.
     peers = features.get("other_rooms_count", 0)
     peer_mean = features.get("other_rooms_average_c")
     house = (
@@ -66,6 +64,8 @@ def baseline_alert_decision(score, score_threshold, features):
         if peers and peer_mean is not None
         else None
     )
+
+    # retain the final decision, baseline details and reason for the alert.
     return dict(
         is_anomaly=flagged,
         model_is_anomaly=model_flag,
@@ -87,7 +87,7 @@ def baseline_alert_decision(score, score_threshold, features):
 
 
 def predict_placeholder(features: dict) -> dict:
-    """represent a disabled model honestly, without inventing normal predictions."""
+    # leave prediction values empty when the model is disabled.
     return dict(status="not_ready", is_anomaly=None, anomaly_score=None, model_version=None)
 
 
@@ -95,14 +95,13 @@ def model_enabled():
     return os.getenv("IOT_MODEL_ENABLED", "false").lower() == "true"
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=1)  # reuse the loaded model instead of reading the file for each prediction
 def load_model():
-    """load only the trusted local artifact, never incoming mqtt content."""
     import hashlib
 
     import joblib
 
-    # verify the trusted local artifact before joblib deserializes its contents.
+    # check the saved model against its expected checksum before loading it.
     metadata = json.loads((ROOT / "model_metadata.json").read_text(encoding="utf-8"))
     path = ROOT / "model.joblib"
     if hashlib.sha256(path.read_bytes()).hexdigest() != metadata["sha256"]:
@@ -111,23 +110,24 @@ def load_model():
 
 
 def predict(features):
-    """apply saved preprocessing and the validation-selected decision threshold."""
+    # skip inference when the model is disabled.
     if not model_enabled():
         return predict_placeholder(features)
 
     import pandas as pd
 
     bundle, metadata = load_model()
-    # a previous observation is required before interpreting changes or flatlines.
-    # missing peers use the fitted training imputer, never a made-up zero.
+
+    # require an earlier observation and an active sensor before scoring.
     if features.get("seconds_since_previous") is None or not features.get("sensor_active", True):
         return dict(
             status="insufficient_context", is_anomaly=None, anomaly_score=None, model_version=None
         )
 
-    # select only saved feature columns: labels and transport metadata stay outside ml.
+    # select only the feature columns expected by the trained model.
     frame = pd.DataFrame([features]).reindex(columns=bundle["metadata"]["feature_columns"])
     if bundle.get("kind") == "isolation_forest":
+        # wait until the room baseline and peer context are ready.
         if not features.get("baseline_ready", False):
             return dict(
                 status="insufficient_context",
@@ -135,16 +135,18 @@ def predict(features):
                 anomaly_score=None,
                 model_version=None,
             )
-        # sklearn returns lower scores for unusual points; negate for the dashboard.
-        # this remains an anomaly score, not a probability.
+
+        # the saved pipeline scales the features before isolation forest scores them.
+        # negate the score so higher values indicate more unusual readings, not probability.
         score = float(-bundle["pipeline"].score_samples(frame.to_numpy(dtype="float32"))[0])
         decision = baseline_alert_decision(score, bundle["threshold"], features)
     else:
+        # retain support for older models that use predicted probabilities.
         frame = frame.fillna(float("nan"))
         score = float(bundle["pipeline"].predict_proba(frame)[0, 1])
         decision = alert_decision(score, bundle["threshold"], features)
 
-    # preserve the raw score/cutoff/version alongside the separate alert decision.
+    # combine the model score, version and cutoff with the final alert decision.
     return (
         dict(
             status="scored",
@@ -156,8 +158,8 @@ def predict(features):
     )
 
 
+# feature preparation for older models, rather than the deployed baseline feature path.
 def live_features(reading, history):
-    """reuse training transformations on causal history, adding the current point once."""
     import math
 
     import pandas as pd
@@ -165,13 +167,17 @@ def live_features(reading, history):
     from backend.ml.feature_engineering import temporal_features
 
     at = pd.Timestamp(reading["timestamp"])
+
+    # keep unique active readings within the previous ten minutes.
     unique = {
         (row["device_id"], pd.Timestamp(row["timestamp"])): row
         for row in history
         if row["reported_status"] == "active"
         and at - pd.Timedelta(seconds=600) <= pd.Timestamp(row["timestamp"]) <= at
     }
-    unique[(reading["device_id"], at)] = reading
+    unique[(reading["device_id"], at)] = reading  # include the current reading once
+
+    # group measurements by device and sort them by measurement time.
     frames = {}
     for (device, stamp), row in unique.items():
         frames.setdefault(device, []).append((stamp, row["temperature_c"]))
@@ -181,8 +187,11 @@ def live_features(reading, history):
         .sort_index()
         for device, rows in frames.items()
     }
+
+    # calculate features for the current measurement.
     result = temporal_features(reading["device_id"], frames[reading["device_id"]], frames).loc[at]
-    # postgres json requires null instead of nan for unavailable numeric features.
+
+    # use none for unavailable numerical values so they can be stored as json null.
     features = {
         name: float(value) if math.isfinite(float(value)) else None
         for name, value in result.items()

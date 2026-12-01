@@ -1,4 +1,4 @@
-"""coalesce dashboard polls into one bounded background read queue."""
+"""combine live readings and cached cloud history for dashboard requests."""
 
 import logging
 from datetime import datetime, timezone
@@ -13,33 +13,35 @@ from backend.database.connection import StorageUnavailable
 
 
 class SnapshotQueue:
-    """one worker, one pending refresh, one shared last-successful snapshot."""
+    """share one refresh worker and the latest successful cloud snapshot."""
 
     def __init__(self, store, interval=5, initial_wait=10, live_reader=None):
         self.store = store
         self.live_reader = live_reader
         self.interval = interval
         self.initial_wait = initial_wait
-        self.jobs = Queue(maxsize=1)
-        self.lock = Lock()
+        self.jobs = Queue(maxsize=1)  # allow only one queued refresh
+        self.lock = Lock()  # protect shared data from concurrent requests
         self.ready = Event()
         self.stopping = Event()
         self.worker = None
         self.pending = False
-        self.data = None
+        self.data = None  # last successful cloud snapshot
         self.updated = 0
         self.attempted = float("-inf")
         self.alert_attempted = float("-inf")
         self.failed = False
 
     def get(self):
+        # read current measurements from the local cache
         live = self.live_reader() if self.live_reader else []
 
-        # browser tabs share this queue; repeated polls never add more work.
+        # share one refresh across browser requests instead of querying per request
         with self.lock:
             if self.stopping.is_set():
                 raise HTTPException(503, "dashboard worker stopped")
 
+            # request a refresh only when no job is pending and the interval has passed
             if not self.pending and monotonic() - self.attempted >= self.interval:
                 self.pending = True
                 self.attempted = monotonic()
@@ -52,7 +54,7 @@ class SnapshotQueue:
 
             first_read = self.data is None
 
-        # only the first visitor waits; later visitors immediately receive cached data.
+        # wait briefly only when neither cloud history nor local readings are available
         if first_read and not live:
             self.ready.wait(self.initial_wait)
 
@@ -60,6 +62,7 @@ class SnapshotQueue:
             if self.data is None and not live:
                 raise HTTPException(503, "dashboard snapshot not ready; retry shortly")
 
+            # report how old the cached history is and whether a refresh is running
             age = max(0, int(monotonic() - self.updated)) if self.data else None
             data = dict(
                 self.data
@@ -71,16 +74,20 @@ class SnapshotQueue:
                 refreshing=self.pending,
             )
 
-        # local live data is independent of delayed cloud history. never invent a reading.
+        # start with the latest readings already stored in postgres
         latest = {row["device_id"]: dict(row, storage_status="persisted") for row in data["latest"]}
         now = datetime.now(timezone.utc)
         live_available = False
+
+        # use a local reading when it is newer than the stored reading for that device
         for row in live:
             age_seconds = (now - datetime.fromisoformat(row["timestamp"])).total_seconds()
-            live_available |= 0 <= age_seconds <= 120
+            live_available |= 0 <= age_seconds <= 120  # check for recent live data
             existing = latest.get(row["device_id"])
             if existing is None or row["timestamp"] > existing["timestamp"]:
                 latest[row["device_id"]] = dict(row, storage_status="pending_cloud")
+
+        # keep the time of the cloud snapshot separate from the live update time
         data["latest"] = list(latest.values())
         data["live_available"] = live_available
         data["history_updated_at"] = data["generated_at"]
@@ -89,6 +96,7 @@ class SnapshotQueue:
         return data
 
     def _run(self):
+        # process cloud refreshes in the background
         while not self.stopping.is_set():
             job = self.jobs.get()
             if job is None:
@@ -96,13 +104,14 @@ class SnapshotQueue:
 
             try:
                 reader = self.store()
-                rows = reader.dashboard_readings(limit=48)
+                rows = reader.dashboard_readings(limit=48)  # limit history per sensor
                 histories = {}
 
+                # group historical measurements by device
                 for row in rows:
                     histories.setdefault(row["device_id"], []).append(row)
 
-                # publish temperatures before fetching optional alert history.
+                # publish temperature history before fetching alerts
                 with self.lock:
                     old = self.data or {}
                     self.data = dict(
@@ -116,7 +125,7 @@ class SnapshotQueue:
                     self.failed = False
                     self.ready.set()
 
-                # alert history is slower-changing and never needs full archive counts.
+                # refresh alert history no more often than every 30 seconds
                 if monotonic() - self.alert_attempted >= 30:
                     self.alert_attempted = monotonic()
                     try:
@@ -133,25 +142,27 @@ class SnapshotQueue:
                                 alerts_updated_at=datetime.now(timezone.utc).isoformat(),
                             )
 
+            # keep the last successful snapshot if a cloud read fails
             except StorageUnavailable:
                 with self.lock:
                     self.failed = True
                 logging.warning("dashboard read unavailable; retaining last successful snapshot")
 
             except Exception as error:
-                # a malformed record must not silently kill the single worker.
+                # mark the refresh as failed without stopping the worker
                 with self.lock:
                     self.failed = True
                 logging.error("dashboard snapshot failed: %s", type(error).__name__)
 
             finally:
+                # release the refresh slot and notify any waiting requests
                 with self.lock:
                     self.pending = False
                     self.ready.set()
                 self.jobs.task_done()
 
     def close(self):
-        # stop on api shutdown; no new database polling survives the service lifecycle.
+        # signal the worker to stop when the api shuts down
         self.stopping.set()
         if self.worker and self.worker.is_alive():
             if self.jobs.empty():
@@ -162,6 +173,7 @@ class SnapshotQueue:
 def build_router(service):
     router = APIRouter(tags=["dashboard snapshot"])
 
+    # check read permission before returning the shared dashboard snapshot
     @router.get("/dashboard/snapshot", dependencies=[Depends(require_read)])
     def snapshot():
         return service.get()

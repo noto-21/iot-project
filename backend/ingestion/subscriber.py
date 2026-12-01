@@ -1,8 +1,7 @@
 """receive into a durable local queue; infer live and flush cloud batches independently."""
 
-# file flow:
-# receive -> validate -> durable local handoff -> acknowledge; infer and write cloud batches
-# on independent workers.
+# receive and validate messages, save them locally, then acknowledge mqtt.
+# inference and cloud writes run on separate workers.
 
 import json
 import logging
@@ -36,9 +35,7 @@ from backend.ml.live_baseline import LiveBaselineState
 
 def envelope(payload, topic, received_at=None):
     """capture receipt time once and retain a stable id across database retries."""
-    # the envelope is internal transport metadata, not part of noah's sensor schema.
-    # its id identifies this arrival; device_id + measured time identifies the reading.
-    # retain the same envelope on retries so operational counters stay idempotent.
+    # keep the arrival id and receipt time unchanged when retrying this envelope.
     return {
         "payload": payload,
         "topic": topic,
@@ -55,27 +52,26 @@ class Subscriber:
         self.writer = writer if writer is not None else DatabaseWrite()
         self.standardizer = standardizer or Standardizer()
         self.model_state = None
-        # production accepts only configured sensors; injected test repositories stay isolated.
+        # check registered devices when using the database reader.
+        # the adaptive receiver checks device registration before local storage.
         self.allowed_devices = (
             set(registered_devices()) if isinstance(self.reader, DatabaseRead) else None
         )
 
     def process_batch(self, messages):
-        """validate independently, calculate causal features, then atomically persist a batch."""
+        """validate readings, calculate past-only features and hand records to the writer."""
         readings, events = [], []
-        # register the lookup before normalization so the standardizer owns room resolution.
-        # this is metadata only; it does not normalize or modify a reading.
+        # load device-to-room mappings before processing readings.
         if messages:
             lookup = getattr(self.reader, "devices", None)
             rooms = lookup() if callable(lookup) else {}
             if isinstance(rooms, dict):
                 self.standardizer.room_mapping.update(rooms)
-        # step 1: validate each arrival independently so one bad message does not
-        # prevent the other valid messages in this batch from reaching storage.
+        # handle each message separately so one invalid reading does not stop the batch.
         for message in messages:
             try:
                 if "normalized" in message:
-                    # the durable receiver already validated this internal envelope.
+                    # reuse the reading already validated by the local receiver.
                     reading = dict(message["normalized"])
                 else:
                     payload = decode_payload(message["payload"])
@@ -87,8 +83,7 @@ class Subscriber:
                     reading = self.standardizer.normalize(payload, message["topic"])
 
             except (ValueError, TypeError, KeyError, OverflowError):
-                # save a safe reason, not the complete exception or rejected payload.
-                # continue skips feature preparation for this invalid message only.
+                # record a general rejection reason and skip the invalid message.
                 events.append(
                     {
                         "id": message["id"],
@@ -98,8 +93,7 @@ class Subscriber:
                     }
                 )
                 continue
-            # step 2: attach arrival time and a version for our standardized json shape.
-            # noah's timestamp remains measurement time; batching must not replace it.
+            # attach receipt metadata without changing the sensor's measurement time.
             reading.update(
                 received_at=message["received_at"],
                 _event_id=message["id"],
@@ -109,26 +103,25 @@ class Subscriber:
             readings.append(reading)
 
         if readings:
-            # step 3: fetch just the surrounding history required by the longest window.
-            # fetching through the batch's latest time does not itself prevent leakage;
-            # build_features applies a separate past-only cutoff for every reading.
+            # retrieve history from ten minutes before the earliest reading to the latest.
+            # each feature calculation uses only data available at its measurement time.
             earliest = min(datetime.fromisoformat(row["timestamp"]) for row in readings)
             latest = max(datetime.fromisoformat(row["timestamp"]) for row in readings)
             history = self.reader.readings(
                 start=(earliest - timedelta(seconds=600)).isoformat(), end=latest.isoformat()
             )
-            # a unique device/time contributes once even when mqtt redelivers it.
+            # keep one history entry for each device and timestamp.
             context = {(row["device_id"], row["timestamp"]): row for row in history}
             for row in readings:
-                # setdefault keeps an already-stored reading when a duplicate arrives.
-                # duplicates can still be submitted to storage for outcome counting.
+                # keep the existing history entry if the measurement is repeated.
                 context.setdefault((row["device_id"], row["timestamp"]), row)
 
-            # plan ml state independently of the database transaction. it stays temporary
-            # until the writer confirms that every accepted row has committed.
+            # prepare temporary baseline updates before processing the batch.
+            # the state is only updated after the writer succeeds.
             planned_state = baseline_features = None
             if model_enabled() and load_model()[0].get("kind") == "isolation_forest":
                 if self.model_state is None:
+                    # use a checkpoint only with the database reader, not the local history reader.
                     checkpoint = (
                         Path(__file__).resolve().parents[2] / ".runtime/isolation_baseline.json"
                     )
@@ -136,31 +129,34 @@ class Subscriber:
                         load_model()[1]["model_version"],
                         checkpoint if isinstance(self.reader, DatabaseRead) else None,
                     )
+                # calculate room baseline and peer features for the batch.
                 planned_state, baseline_features = self.model_state.prepare(readings)
 
-            # prepare one model input and one storage record for each valid arrival.
+            # prepare features, run inference and build one record per valid reading.
             records = []
             for row in readings:
-                # the same normalized object feeds both branches; do not normalize it again.
+                # reuse the normalized reading to calculate temporal features.
                 model_input = self.standardizer.prepare_model_input(row, list(context.values()))
                 if model_enabled():
                     if baseline_features is not None:
+                        # add the features required by the deployed isolation forest.
                         model_input.update(baseline_features[(row["device_id"], row["timestamp"])])
                     else:
+                        # use the feature path for older model types.
                         model_input.update(live_features(row, list(context.values())))
-                prediction = predict(model_input)
+                prediction = predict(model_input)  # score the reading if the model is ready
+                # combine the prediction and features into a database-shaped record.
                 records.append(
                     self.standardizer.prepare_database_input(row, prediction, model_input)
                 )
         else:
             records = []
 
-        # database errors propagate: the subscriber retains the envelopes and does not acknowledge them.
-
-        # database failure raises here: neither baseline state nor mqtt acknowledgement advances.
+        # send records and rejection events to the configured writer.
+        # the adaptive path stages records locally; the direct database path writes to postgres.
         result = self.writer.write_batch(records, events)
         if readings and planned_state is not None:
-            self.model_state.commit(planned_state)
+            self.model_state.commit(planned_state)  # update baseline state after a successful write
         return result
 
 
@@ -186,60 +182,54 @@ def ingest(database, payload, topic):
     )
 
 
-# two parts run concurrently: paho receives messages on its network thread,
-# while run_worker handles slower validation/features/database work on this thread.
-# the queue passes arrivals between them without blocking mqtt keepalive traffic.
-
-
-# batch worker: collect -> process -> save -> acknowledge -> repeat.
+# legacy batch worker: acknowledge after storage succeeds.
+# main() uses adaptive workers instead of this older processing path.
 def run_worker(client, database, inbox, stopping, batch_size=20, batch_seconds=5, pending=None):
     """flush on size or elapsed time; keep a failed batch until storage recovers."""
     if pending is None:
         pending = []
 
-    # monotonic measures elapsed time without depending on wall-clock adjustments.
-    # pending is shared with main so ctrl+c does not discard a partly processed batch.
+    # use a timer that is unaffected by changes to the system clock.
     deadline = time.monotonic() + batch_seconds
 
-    # keep working until shutdown is requested and all queued/pending work is handled.
+    # continue until shutdown is requested and pending work is handled.
     while not stopping.is_set() or pending or not inbox.empty():
-        # step 1: take one arrival from the queue when there is room in this batch.
+        # collect another message if the batch has room.
         if len(pending) < batch_size:
             try:
-                # wait briefly instead of busy-looping. wake in time for the batch deadline.
+                # wait briefly for another message or the batch deadline.
                 pending.append(inbox.get(timeout=max(0.01, min(0.2, deadline - time.monotonic()))))
             except Empty:
-                # no message arrived during the short wait; still check the deadline below.
+                # check the deadline even if no message arrives.
                 pass
 
-        # process whichever happens first: enough messages, enough elapsed time, or shutdown.
+        # flush when the batch is full, the timer ends or shutdown is requested.
         due = len(pending) >= batch_size or time.monotonic() >= deadline or stopping.is_set()
 
-        # step 2: send the batch into validation, feature preparation, and storage.
+        # process and write the collected messages.
         if pending and due:
             try:
                 result = process_batch(database, [entry[0] for entry in pending])
             except StorageUnavailable:
-                # do not clear pending: the same envelopes must be retried after recovery.
+                # keep the same pending messages for retry.
                 logging.error(
                     "batch not saved; retaining it for retry; check supabase and migrations"
                 )
 
                 if stopping.is_set():
-                    # qos 1 messages remain unacknowledged; qos 0 cannot be recovered this way.
+                    # leave unsaved qos 1 messages unacknowledged.
                     logging.error(
                         "shutdown with %s unsaved messages; no acknowledgements sent", len(pending)
                     )
                     return False
 
-                # a short backoff avoids hammering an unavailable database.
+                # wait before trying the unavailable storage again.
                 stopping.wait(2)
                 continue
 
-            # step 3: tell the broker that processing finished successfully.
+            # acknowledge messages after the legacy writer succeeds.
             for _, mid, qos in pending:
-                # mid is the mqtt message id; qos is its actual delivered quality level.
-                # acknowledge only after the database transaction has committed.
+                # acknowledge only deliveries that require acknowledgement.
                 if qos >= 1:
                     client.ack(mid, qos)
 
@@ -250,27 +240,26 @@ def run_worker(client, database, inbox, stopping, batch_size=20, batch_seconds=5
                 result["rejected"],
             )
 
-            # step 4: start a fresh batch and a fresh timer.
-            # only saved/handled messages leave the pending batch.
+            # clear handled messages and reset the batch timer.
             pending.clear()
             deadline = time.monotonic() + batch_seconds
         elif not pending:
-            # do not carry an expired deadline through a long idle period.
+            # reset the timer while the queue is empty.
             deadline = time.monotonic() + batch_seconds
 
     return True
 
 
-# application setup: settings -> database -> mqtt client -> callbacks -> worker.
+# production setup uses the adaptive local and cloud workers.
 def main():
 
-    # step 1: load settings from the project folder, regardless of the terminal location.
+    # load settings from the project folder.
     logging.basicConfig(level=logging.INFO)
     root = Path(__file__).resolve().parents[2]
     load_dotenv(root / ".env", override=False)
     config = json.loads((root / "ds_config.json").read_text())["mqtt"]
 
-    # .env overrides allow cloud broker settings without editing noah's config file.
+    # read batch settings from environment variables or use defaults.
     batch_size = int(os.getenv("MQTT_BATCH_SIZE", "50"))
     batch_seconds = float(os.getenv("MQTT_BATCH_SECONDS", "5"))
 
@@ -279,47 +268,43 @@ def main():
             "batch size must be 1..1000 and interval must be greater than 0 and at most 60 seconds"
         )
 
-    # cloud outages must not stop reception, live inference or the local durable queue.
+    # create the runtime that separates local processing from cloud writes.
     from backend.ingestion.adaptive_batch import AdaptiveBatch
 
     runtime = AdaptiveBatch(
-        capacity=100,
-        batch_size=min(batch_size, 50),
+        capacity=100,  # in-memory wake-up slots, not the disk storage limit
+        batch_size=min(batch_size, 50),  # at most 50 readings per cloud batch
         flush_seconds=batch_seconds,
-        ttl=60,
+        ttl=60,  # expiry applies to eligible normal readings
     )
     stopping = runtime.stopping
 
-    # step 3: configure mqtt connection behaviour and acknowledgement control.
-    # clean_session=False requests a persistent broker session for this stable client id.
-    # manual_ack=True lets our worker decide when processing is safely complete.
-    # the publisher requests qos 1; acknowledgement follows durable local acceptance.
+    # keep a persistent mqtt session and manually acknowledge handled messages.
     client = mqtt.Client(
         callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-        # separate computers must not disconnect one another from the cloud broker.
+        # use a different default client id for each computer.
         client_id=os.getenv("MQTT_CLIENT_ID") or f"ali-temperature-{socket.gethostname()}",
         clean_session=False,
         protocol=mqtt.MQTTv311,
         manual_ack=True,
     )
 
-    # use broker credentials if supplied; never print their values in logs.
+    # load broker credentials without logging their values.
     username = os.getenv("MQTT_USERNAME", config.get("username"))
     if username:
         client.username_pw_set(username, os.getenv("MQTT_PASSWORD", config.get("password")))
 
-    # port 8883 conventionally uses tls; MQTT_TLS can also enable it on another port.
+    # enable tls on port 8883 or when explicitly configured.
     port = int(os.getenv("MQTT_PORT", config.get("port", 1883)))
     if port == 8883 or os.getenv("MQTT_TLS", "").lower() == "true":
-        # resolve relative certificate paths from the project root.
+        # load the certificate path from the project folder.
         ca_cert = os.getenv("MQTT_CA_CERT")
         client.tls_set(ca_certs=str(root / ca_cert) if ca_cert else None)
 
-    # step 4: register what should happen after a connection or message arrival.
-    # paho supplies callback arguments; unused arguments stay for its required signature.
+    # define callbacks for broker connections and incoming messages.
     def on_connect(client, userdata, flags, reason_code, properties):
         if reason_code == 0:
-            # '+' matches one device-id segment: all rooms use the same topic pattern.
+            # subscribe to temperature messages from all device ids.
             client.subscribe("iot/sensors/+/temperature", qos=1)
             logging.info("connected; waiting for temperature readings")
         else:
@@ -329,26 +314,27 @@ def main():
         if stopping.is_set():
             return
         try:
+            # validate and hand off the incoming message to local storage.
             accepted = runtime.receive(message.payload, message.topic)
         except (OSError, RuntimeError, sqlite3.Error) as error:
-            # local storage errors are not successful handoffs. leave the broker message unacked.
+            # stop without acknowledging the message if local storage fails.
             logging.error("local handoff unavailable: %s", type(error).__name__)
             stopping.set()
             client.disconnect()
             return
         if accepted and message.qos >= 1:
-            # acknowledgement now means durably accepted locally, not confirmed in supabase.
+            # acknowledge local acceptance or handled rejection, not a cloud commit.
             client.ack(message.mid, message.qos)
 
-    # assigning the functions tells paho to call them when those events occur.
+    # register both mqtt callbacks.
     client.on_connect = on_connect
     client.on_message = on_message
 
-    # step 5: connect to the configured broker and start its background network loop.
+    # connect to the broker and start the mqtt network loop.
     client.connect(os.getenv("MQTT_HOST", config.get("broker", "localhost")), port, 60)
     client.loop_start()
 
-    # live inference and cloud batches run independently of mqtt callbacks.
+    # start the separate inference and cloud persistence workers.
     runtime.start()
     try:
         while not stopping.wait(0.2):
@@ -363,5 +349,5 @@ def main():
 
 
 if __name__ == "__main__":
-    # importing this module for tests does not automatically start mqtt.
+    # start mqtt only when this file is run directly.
     raise SystemExit(main())
