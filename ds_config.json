@@ -3,7 +3,12 @@
         "device_id": "temp-sensor-001",
         "base_temperature": 22.0,
         "variance": 0.5,
-        "reading_interval": 2
+        "reading_interval": 2,
+        "extreme_high": 35.0,
+        "extreme_low": 10.0,
+        "drift_step": 1.5,
+        "serial_port": "/dev/ttyACM0",
+        "baud_rate": 9600
     },
     "mqtt": {
         "broker": "localhost",
