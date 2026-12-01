@@ -1,5 +1,17 @@
 # setup
 
+## no hardware available
+
+from cmd in the project directory run `start.cmd sim` to simulate all four rooms.
+the living-room simulator listens for the dashboard control commands. `use real
+sensor` pauses local living-room generation and waits for an external pi; `use
+simulation` resumes it. the other three simulated rooms continue in both modes.
+without a running pi, hardware mode cannot produce real readings. the displayed
+source comes from received data and its freshness; a broker acknowledgement alone
+is not hardware confirmation. use this mode only when no pi publisher is running,
+to avoid two publishers owning living room. stop it before running plain
+`start.cmd` with the real pi.
+
 ## integrated branch updates
 
 the laptop still starts with `start.cmd`. the newer pi implementation is now in
@@ -13,9 +25,10 @@ pi mqtt publish and control-subscription credentials.
 on the pi, after its environment and serial device are configured, run
 `python data/data_source.py` from the repository root. both publisher and
 subscriber mqtt credentials are required by that version. do not run both pi
-publisher scripts at once. the new dashboard intentionally removes the old source
-switch button; `start.cmd` requests hardware mode through the retained control
-topic. a failed serial read can still fall back to simulation; inspect `source`
+publisher scripts at once. the dashboard has `use real sensor` and `use simulation`
+buttons, and `start.cmd` requests hardware mode through the retained control
+topic. the source label reflects received data. a failed serial read can still
+fall back to simulation; inspect `source`
 before describing a reading as real hardware data.
 
 ## shortest command for sami's laptop and the existing pi publisher
@@ -32,8 +45,8 @@ serial mode automatically. the pi must already run `data/data_source.py` and hav
 permission to subscribe to that control topic. broker acknowledgement confirms
 delivery of the command to the broker, not successful hardware reading. the pi
 script can fall back to fake values if serial fails; confirm `source=hardware`
-with `python -B -m scripts.watch_sensor` and check the pi terminal. the latest ui
-removes the old mode button; startup requests hardware through mqtt instead.
+with `python -B -m scripts.watch_sensor` and check the pi terminal. use the
+dashboard source buttons to switch again after startup.
 
 first fill in this laptop's root `.env` using the existing private credentials;
 python 3.13 and internet access are required. the command prepares dependencies

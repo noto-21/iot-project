@@ -30,13 +30,14 @@ from backend.ingestion.year_replay import replay_year
 ROOT = Path(__file__).resolve().parent
 
 
-def connect_publisher(config):
+def connect_publisher(config, subscriber=False):
     """load the private publisher identity and verify the cloud broker with tls."""
     broker = config["mqtt"]
     ready, accepted = Event(), []
     client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2)
-    username = os.getenv("MQTT_PUBLISHER_USERNAME", broker.get("username"))
-    password = os.getenv("MQTT_PUBLISHER_PASSWORD", broker.get("password"))
+    prefix = "MQTT" if subscriber else "MQTT_PUBLISHER"
+    username = os.getenv(prefix + "_USERNAME", broker.get("username"))
+    password = os.getenv(prefix + "_PASSWORD", broker.get("password"))
     if username:
         client.username_pw_set(username, password)
     port = int(os.getenv("MQTT_PORT", broker.get("port", 1883)))
@@ -109,6 +110,7 @@ def main():
     config = json.loads(config_path.read_text())
     # the laptop may simulate three rooms while the pi owns the living-room id.
     real_devices = set(filter(None, os.getenv("IOT_REAL_DEVICE_IDS", "").split(",")))
+    local_living_room = os.getenv("IOT_LOCAL_LIVING_ROOM") == "true"
     if real_devices - registered_devices().keys():
         parser.error("IOT_REAL_DEVICE_IDS contains an unregistered device")
     if real_devices and (args.year or args.legacy or args.generate_year or args.dry_run):
@@ -131,6 +133,7 @@ def main():
     )
     demo = (
         bool(real_devices)
+        or local_living_room
         or args.demo
         or (
             not args.year
@@ -146,6 +149,8 @@ def main():
         replay_year(ROOT / year, limit=args.limit or 5, dry_run=True, restart=args.restart)
         return
     client = connect_publisher(config)
+    control = None
+    hardware_requested = Event()
 
     def publish(topic, message):
         result = client.publish(topic, json.dumps(message), qos=1)
@@ -154,12 +159,43 @@ def main():
             raise RuntimeError("mqtt publication not acknowledged")
 
     try:
+        if local_living_room:
+            # a second login receives commands; publisher credentials need no read access.
+            control = connect_publisher(config, subscriber=True)
+
+            def source_command(client, userdata, message):
+                command = message.payload.decode("utf-8", errors="replace").strip().upper()
+                if command == "ON":
+                    hardware_requested.set()
+                elif command == "OFF":
+                    hardware_requested.clear()
+
+            control.on_message = source_command
+            subscribed = Event()
+            granted = []
+
+            def subscription_result(client, userdata, mid, codes, properties):
+                granted.append(all(not code.is_failure for code in codes))
+                subscribed.set()
+
+            control.on_subscribe = subscription_result
+            control.subscribe("iot/sensors/temp-sensor-001/thermostat", qos=1)
+            if not subscribed.wait(10) or not granted[0]:
+                raise RuntimeError("living-room control subscription rejected or timed out")
         if demo:
             from backend.ingestion.demo_source import publish_demo
 
             if real_devices:
                 print("physical mqtt devices: " + ", ".join(sorted(real_devices)), flush=True)
-            publish_demo(publish, args.limit, seed=args.seed, excluded_devices=real_devices)
+
+            def exclusions():
+                return real_devices | (
+                    {"temp-sensor-001"}
+                    if local_living_room and hardware_requested.is_set()
+                    else set()
+                )
+
+            publish_demo(publish, args.limit, seed=args.seed, excluded_devices=exclusions)
         elif args.legacy:
             publish_legacy(publish, config, args.limit)
         else:
@@ -170,6 +206,9 @@ def main():
     except KeyboardInterrupt:
         print("publisher paused; acknowledged progress is saved")
     finally:
+        if control is not None:
+            control.disconnect()
+            control.loop_stop()
         client.disconnect()
         client.loop_stop()
 

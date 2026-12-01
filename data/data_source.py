@@ -185,9 +185,6 @@ def configure_tls(client: mqtt.Client, ca_path: Optional[str]) -> None:
             sys.exit(1)
         client.tls_set(ca_certs=ca_path, cert_reqs=ssl.CERT_REQUIRED)
 
-from backend.ingestion.devices import registered_devices
-from backend.ingestion.year_replay import replay_year
-
 def main():
     if not BROKER:
         print("[ERROR] MQTT_HOST is not set in .env (or ds_config.json). Exiting.")

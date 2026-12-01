@@ -4,6 +4,7 @@ param(
     [switch]$RefreshOnly,
     [switch]$RealSensor,
     [switch]$HardwareOn,
+    [switch]$SimulateAll,
     [ValidateSet('ali', 'sami')]
     [string]$Laptop,
     [ValidateSet("api", "subscriber", "dashboard", "publisher")]
@@ -96,6 +97,12 @@ print('settings and runtime dependencies ready')
 if ($LASTEXITCODE -ne 0) { throw 'configuration check failed; update .env and rerun.' }
 if ($SetupOnly) { return }
 
+if ($SimulateAll) {
+    if ($HardwareOn -or $RealSensor -or $Laptop) { throw '-SimulateAll cannot be combined with hardware profiles.' }
+    & $python -B -c "from scripts.pi_mode import request_mode; request_mode('simulation')"
+    if ($LASTEXITCODE -ne 0) { throw 'could not request simulation mode; check mqtt permissions.' }
+}
+
 if ($HardwareOn) {
     & $python -B -m scripts.pi_mode
     if ($LASTEXITCODE -ne 0) { throw 'could not request pi hardware mode; check mqtt publishing permissions.' }
@@ -105,6 +112,7 @@ $services = if ($Only) { @($Only) } elseif ($RefreshOnly) {
     @('api', 'subscriber', 'dashboard')
 } else { @('api', 'subscriber', 'dashboard', 'publisher') }
 $extraArguments = if ($RealSensor) { @('--real-device', 'temp-sensor-001') } else { @() }
+if ($SimulateAll) { $extraArguments += @('--local-living-room') }
 if ($Laptop) {
     $clientId = if ($Laptop -eq 'sami') { 'ali-temperature-SamisLaptop2' } else { 'ali-temperature-Ali' }
     $extraArguments += @('--subscriber-id', $clientId)

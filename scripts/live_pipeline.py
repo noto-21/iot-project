@@ -19,13 +19,16 @@ COMMANDS = {
 }
 
 
-def service_environment(service, real_devices=(), subscriber_id=None):
+def service_environment(service, real_devices=(), subscriber_id=None, local_living_room=False):
     """pass source ownership and client identity only to the service using them."""
     environment = dict(os.environ)
     if service == "publisher" and real_devices:
         environment["IOT_REAL_DEVICE_IDS"] = ",".join(real_devices)
     if service == "subscriber" and subscriber_id:
         environment["MQTT_CLIENT_ID"] = subscriber_id
+    if service == "publisher" and local_living_room:
+        environment["IOT_REAL_DEVICE_IDS"] = ""
+        environment["IOT_LOCAL_LIVING_ROOM"] = "true"
     return environment
 
 
@@ -97,6 +100,11 @@ def main():
     parser.add_argument("--duration", type=float, help="stop after a limited verification run")
     parser.add_argument("--subscriber-id", help="unique mqtt subscriber identity for this laptop")
     parser.add_argument(
+        "--local-living-room",
+        action="store_true",
+        help="simulate living room until hardware is requested",
+    )
+    parser.add_argument(
         "--real-device",
         action="append",
         default=[],
@@ -126,7 +134,9 @@ def main():
 
         def start_service(service):
             # only the simulator needs this setting; subscriber still accepts all four ids.
-            environment = service_environment(service, args.real_device, args.subscriber_id)
+            environment = service_environment(
+                service, args.real_device, args.subscriber_id, args.local_living_room
+            )
             child = subprocess.Popen(
                 [sys.executable, "-u", "-B", *COMMANDS[service]],
                 cwd=ROOT,

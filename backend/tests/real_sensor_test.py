@@ -40,6 +40,12 @@ class RealSensorTests(unittest.TestCase):
             {f"temp-sensor-{number:03}" for number in range(1, 5)},
         )
 
+    def test_live_mode_change_resumes_local_living_room_on_next_tick(self):
+        modes = iter(({"temp-sensor-001"}, set()))
+        messages = self.collect(lambda: next(modes), 7)
+        self.assertNotIn("temp-sensor-001", [p["device_id"] for _, p in messages[:3]])
+        self.assertEqual(messages[3][1]["device_id"], "temp-sensor-001")
+
 
 if __name__ == "__main__":
     unittest.main()

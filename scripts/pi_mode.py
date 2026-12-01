@@ -5,7 +5,10 @@ import json
 from data_source import ROOT, connect_publisher
 
 
-def main():
+def request_mode(mode="hardware"):
+    """publish a request; actual source must be confirmed from a later reading."""
+    if mode not in {"hardware", "simulation"}:
+        raise ValueError("mode must be hardware or simulation")
     # start_live.ps1 already checks .env; this helper also works independently.
     from dotenv import load_dotenv
 
@@ -15,15 +18,23 @@ def main():
     try:
         # retain the command so a reconnecting pi receives the desired mode too.
         result = client.publish(
-            "iot/sensors/temp-sensor-001/thermostat", "ON", qos=1, retain=True
+            "iot/sensors/temp-sensor-001/thermostat",
+            "ON" if mode == "hardware" else "OFF",
+            qos=1,
+            retain=True,
         )
         result.wait_for_publish(timeout=10)
         if not result.is_published():
             raise RuntimeError("pi hardware-mode request was not acknowledged")
-        print("pi hardware mode requested; check source=hardware to confirm a real reading")
     finally:
         client.disconnect()
         client.loop_stop()
+    return mode
+
+
+def main():
+    request_mode("hardware")
+    print("pi hardware mode requested; check source=hardware to confirm a real reading")
     return 0
 
 

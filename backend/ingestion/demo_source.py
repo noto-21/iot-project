@@ -112,11 +112,12 @@ def publish_demo(publish, limit=None, seed=20261204, excluded_devices=()):
         time.sleep(max(0, start + tick * 2 - time.monotonic()))
         elapsed = time.monotonic() - start
         stamp = datetime.now(timezone.utc).isoformat()
+        excluded = excluded_devices() if callable(excluded_devices) else excluded_devices
 
         # publish actual simulated measurements; subscriber/ml decide their status.
         for device, value in demo_values(elapsed, seed).items():
             # a physical publisher owns these ids; never mix in simulated readings.
-            if device in excluded_devices:
+            if device in excluded:
                 continue
             publish(
                 f"iot/sensors/{device}/temperature",
@@ -150,7 +151,7 @@ def publish_demo(publish, limit=None, seed=20261204, excluded_devices=()):
             ("temp-sensor-003", "kitchen"),
             ("temp-sensor-004", "basement"),
         ):
-            if device in excluded_devices:
+            if device in excluded:
                 continue
             print(f"[{room}] {device}: {values[device]:.2f} c", flush=True)
         tick += 1

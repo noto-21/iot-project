@@ -23,6 +23,7 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 
 from Webpage.data_client import snapshot
+from scripts.pi_mode import request_mode
 
 
 import os
@@ -225,6 +226,15 @@ app.layout = html.Div(
                  [
                      html.H1("Smart Home Temperature System"),
                      html.Div("connecting to the backend…", id="connection-status", role="status"),
+                     html.Div(
+                         [
+                             html.Button("use real sensor", id="pi-hardware-button", n_clicks=0),
+                             html.Button("use simulation", id="pi-simulation-button", n_clicks=0),
+                             html.Div("select a living-room source", id="pi-control-status", role="status"),
+                             html.Div(id="pi-observed-source", role="status"),
+                         ],
+                         style={"display": "flex", "gap": "12px", "flexWrap": "wrap"},
+                     ),
                  ]
              ),
              
@@ -265,6 +275,39 @@ app.layout = html.Div(
         ),
     ],
 )
+
+
+def send_pi_request(mode):
+    """keep broker errors visible without claiming hardware has already switched."""
+    try:
+        request_mode(mode)
+    except Exception:
+        return "mqtt command failed; check broker credentials, tls and control-topic permissions"
+    return f"{mode} requested; waiting for a new reading to confirm the source"
+
+
+@app.callback(
+    Output("pi-control-status", "children"),
+    Input("pi-hardware-button", "n_clicks"),
+    Input("pi-simulation-button", "n_clicks"),
+    prevent_initial_call=True,
+    running=[(Output("pi-hardware-button", "disabled"), True, False),
+             (Output("pi-simulation-button", "disabled"), True, False)],
+)
+def switch_pi_source(hardware_clicks, simulation_clicks):
+    mode = "hardware" if ctx.triggered_id == "pi-hardware-button" else "simulation"
+    return send_pi_request(mode)
+
+
+@app.callback(Output("pi-observed-source", "children"), Input("rooms-store", "data"))
+def observed_pi_source(data):
+    row = next((r for r in (data or {}).get("rooms", [])
+                if r["device_id"] == "temp-sensor-001"), None)
+    if not row:
+        return "living-room source: waiting for readings"
+    source = {"hardware": "real hardware", "fake": "simulated"}.get(row.get("source"), "unknown")
+    freshness = "fresh" if row.get("fresh") else "stale"
+    return f"living-room source: {source} ({freshness}; {row.get('age_seconds', '?')}s old)"
 
 
 @app.callback(

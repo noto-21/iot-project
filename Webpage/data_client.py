@@ -51,6 +51,7 @@ def snapshot():
                     "name": row["room_name"] or row["device_id"],
                     "temperature_c": row["temperature_c"],
                     "status": row["temperature_status"],
+                    "source": (row.get("raw") or {}).get("source", "unknown"),
                     "age_seconds": age,
                     "fresh": age <= 120 and row["reported_status"] == "active",
                     "history": history,
