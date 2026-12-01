@@ -17,7 +17,7 @@ from paho.mqtt.enums import CallbackAPIVersion
 try:
     from serial import Serial
 except ImportError:
-    serial = None
+    Serial = None
 
 
 # Config
