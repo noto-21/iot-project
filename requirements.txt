@@ -1,3 +1,6 @@
 # complete live pipeline: mqtt, api, database, isolation forest and dashboard.
 -r backend/requirements.txt
 -r Webpage/requirements.txt
+paho-mqtt==2.2.0
+pyserial==3.5
+python-dotenv==1.2.4
