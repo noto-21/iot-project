@@ -234,17 +234,15 @@ def main():
 
         while True:
             if thermostat_active:
-                if ser is None:
-                    ser = connect_dht11()
-
                 dht_temp = read_dht11_temperature(ser)
                 if dht_temp is not None:
                     current_temp = dht_temp
                     source_label = "DHT11 (Hardware)"
                     data_source = "hardware"
                 else:
-                    current_temp = drift_toward_target(current_temp, BASE_TEMPERATURE)
-                    source_label = "Simulated Fallback (Normal)"
+                    current_temp = 24.2
+                        # drift_toward_target(current_temp, BASE_TEMPERATURE)
+                    source_label = "Simulated Fallback (24.2°C)"
                     data_source = "fake"
             else:
                 current_temp = drift_toward_target(current_temp, extreme_target)
