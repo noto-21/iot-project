@@ -21,7 +21,7 @@ PASS="${MQTT_PUBLISHER_PASSWORD:-$MQTT_PASSWORD}"
 CERT_REL="${MQTT_CA_CERT:-certs/emqxsl-ca.crt}"
 CA_PATH=$([[ "$CERT_REL" = /* ]] && echo "$CERT_REL" || echo "$ENV_DIR/$CERT_REL")
 # Read device_id from ds_config.json, same source and default as data_source.py
-DEVICE_ID="$(python3 - "$SCRIPT_DIR/ds_config.json" <<'EOF'
+DEVICE_ID="$(python3 - "$SCRIPT_DIR/data/ds_config.json" <<'EOF'
 import json, sys
 from pathlib import Path
 

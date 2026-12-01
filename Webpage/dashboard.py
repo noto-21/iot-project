@@ -219,7 +219,7 @@ app.layout = html.Div(
         dcc.Store(id="rooms-store"),
         dcc.Store(id="selected-room-store", data="temp-sensor-004", storage_type="session"),
         dcc.Interval(id="live-interval", interval=2000, n_intervals=0),
-        dcc.Store(id="pi-mode-store", data="sim", storage_type="session"),
+        dcc.Store(id="pi-mode-store", data=None, storage_type="session"),
      html.Header(
          [
              html.Div(
@@ -228,8 +228,13 @@ app.layout = html.Div(
                      html.Div("connecting to the backend…", id="connection-status", role="status"),
                      html.Div(
                          [
-                             html.Button("use real sensor", id="pi-hardware-button", n_clicks=0),
-                             html.Button("use simulation", id="pi-simulation-button", n_clicks=0),
+                             html.Button(
+                                 "Temperature Source Detected: Switch to Raspberry Pi",
+                                 id="toggle-pi-btn", n_clicks=0,
+                                 style={"padding": "10px 16px", "borderRadius": "8px",
+                                        "border": "1px solid #38bdf8", "backgroundColor": "#0f172a",
+                                        "color": "#f8fafc", "fontWeight": "600", "cursor": "pointer"},
+                             ),
                              html.Div("select a living-room source", id="pi-control-status", role="status"),
                              html.Div(id="pi-observed-source", role="status"),
                          ],
@@ -287,16 +292,34 @@ def send_pi_request(mode):
 
 
 @app.callback(
+    Output("pi-mode-store", "data"),
+    Output("toggle-pi-btn", "children"),
+    Output("toggle-pi-btn", "style"),
     Output("pi-control-status", "children"),
-    Input("pi-hardware-button", "n_clicks"),
-    Input("pi-simulation-button", "n_clicks"),
+    Input("toggle-pi-btn", "n_clicks"),
+    State("pi-mode-store", "data"),
+    State("rooms-store", "data"),
     prevent_initial_call=True,
-    running=[(Output("pi-hardware-button", "disabled"), True, False),
-             (Output("pi-simulation-button", "disabled"), True, False)],
+    running=[(Output("toggle-pi-btn", "disabled"), True, False)],
 )
-def switch_pi_source(hardware_clicks, simulation_clicks):
-    mode = "hardware" if ctx.triggered_id == "pi-hardware-button" else "simulation"
-    return send_pi_request(mode)
+def toggle_pi_source(n_clicks, current_mode, data=None):
+    # prefer the last requested mode; on first click use the actual received source.
+    current_mode = {"pi": "hardware", "sim": "simulation"}.get(current_mode, current_mode)
+    if current_mode is None:
+        room = next((r for r in (data or {}).get("rooms", [])
+                     if r["device_id"] == "temp-sensor-001"), {})
+        current_mode = "hardware" if room.get("source") == "hardware" and room.get("fresh") else "simulation"
+    mode = "simulation" if current_mode == "hardware" else "hardware"
+    status = send_pi_request(mode)
+    if status.startswith("mqtt command failed"):
+        return no_update, no_update, no_update, status
+    hardware = mode == "hardware"
+    style = {"padding": "10px 16px", "borderRadius": "8px",
+             "border": "1px solid " + ("#10b981" if hardware else "#38bdf8"),
+             "backgroundColor": "#064e3b" if hardware else "#0f172a",
+             "color": "#ffffff", "fontWeight": "600", "cursor": "pointer"}
+    label = "hardware requested: switch to simulation" if hardware else "Temperature Source Detected: Switch to Raspberry Pi"
+    return mode, label, style, status
 
 
 @app.callback(Output("pi-observed-source", "children"), Input("rooms-store", "data"))

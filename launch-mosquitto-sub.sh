@@ -33,5 +33,5 @@ trap 'echo ""; echo "Stopping mosquitto_sub..."; kill "$SUB_PID" 2>/dev/null; wa
 PYTHON_BIN="$SCRIPT_DIR/venv/bin/python3"
 [ -x "$PYTHON_BIN" ] || PYTHON_BIN="python3"
 
-echo "Starting data_source.py against EMQX ($MQTT_HOST:$PORT)..."
-"$PYTHON_BIN" "$SCRIPT_DIR/data_source.py"
+echo "Starting the pi hardware publisher against EMQX ($MQTT_HOST:$PORT)..."
+"$PYTHON_BIN" "$SCRIPT_DIR/data/data_source.py"

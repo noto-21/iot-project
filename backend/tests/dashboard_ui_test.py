@@ -76,6 +76,8 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("temp-sensor-005", text)
         self.assertIn('"interval":2000', text)
         self.assertIn("alerts-list", text)
+        self.assertIn("toggle-pi-btn", text)
+        self.assertNotIn("pi-hardware-button", text)
 
     def test_no_readings_shows_waiting_instead_of_example_temperatures(self):
         floor, inspector, summary, figure, alerts = render_data(None, "temp-sensor-004")

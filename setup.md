@@ -1,5 +1,13 @@
 # setup
 
+the original sami source button (`toggle-pi-btn`) switches in both directions:
+click to request raspberry pi readings, then click again to resume simulation.
+its label describes the requested mode; the separate received-source status
+confirms what is actually arriving. without hardware use `start.cmd sim`.
+`launch-mosquitto-sub.sh` on the pi now targets `data/data_source.py`, while the
+laptop launcher targets root `data_source.py`; these are different programs and
+must not be interchanged.
+
 ## no hardware available
 
 from cmd in the project directory run `start.cmd sim` to simulate all four rooms.
