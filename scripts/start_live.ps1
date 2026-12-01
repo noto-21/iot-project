@@ -3,6 +3,7 @@ param(
     [switch]$SetupOnly,
     [switch]$RefreshOnly,
     [switch]$RealSensor,
+    [switch]$HardwareOn,
     [ValidateSet('ali', 'sami')]
     [string]$Laptop,
     [ValidateSet("api", "subscriber", "dashboard", "publisher")]
@@ -94,6 +95,11 @@ print('settings and runtime dependencies ready')
 & $python -B -c $checkSettings
 if ($LASTEXITCODE -ne 0) { throw 'configuration check failed; update .env and rerun.' }
 if ($SetupOnly) { return }
+
+if ($HardwareOn) {
+    & $python -B -m scripts.pi_mode
+    if ($LASTEXITCODE -ne 0) { throw 'could not request pi hardware mode; check mqtt publishing permissions.' }
+}
 
 $services = if ($Only) { @($Only) } elseif ($RefreshOnly) {
     @('api', 'subscriber', 'dashboard')

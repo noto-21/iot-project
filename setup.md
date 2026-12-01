@@ -8,6 +8,15 @@ from cmd in the project folder, run:
 start.cmd
 ```
 
+startup also sends retained `ON` to
+`iot/sensors/temp-sensor-001/thermostat`, requesting the pi publisher's dht11
+serial mode automatically. the pi must already run `pi_publisher.py` and have
+permission to subscribe to that control topic. broker acknowledgement confirms
+delivery of the command to the broker, not successful hardware reading. the pi
+script can fall back to fake values if serial fails; confirm `source=hardware`
+with `python -B -m scripts.watch_sensor` and check the pi terminal. the ui button
+can still switch modes afterward; the next `start.cmd` requests hardware again.
+
 first fill in this laptop's root `.env` using the existing private credentials;
 python 3.13 and internet access are required. the command prepares dependencies
 and starts the subscriber, api, dashboard and three fake-room publishers together.
