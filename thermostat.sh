@@ -20,7 +20,17 @@ USER="${MQTT_PUBLISHER_USERNAME:-$MQTT_USERNAME}"
 PASS="${MQTT_PUBLISHER_PASSWORD:-$MQTT_PASSWORD}"
 CERT_REL="${MQTT_CA_CERT:-certs/emqxsl-ca.crt}"
 CA_PATH=$([[ "$CERT_REL" = /* ]] && echo "$CERT_REL" || echo "$ENV_DIR/$CERT_REL")
-TOPIC="iot/sensors/temp-sensor-001/thermostat"
+# Read device_id from ds_config.json, same source and default as data_source.py
+DEVICE_ID="$(python3 - "$SCRIPT_DIR/ds_config.json" <<'EOF'
+import json, sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+cfg = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+print(cfg.get("sensor", {}).get("device_id", "temp-sensor-001"))
+EOF
+)"
+TOPIC="iot/sensors/${DEVICE_ID}/thermostat"
 
 case "${1,,}" in
     on)
