@@ -34,4 +34,4 @@ PYTHON_BIN="$SCRIPT_DIR/venv/bin/python3"
 [ -x "$PYTHON_BIN" ] || PYTHON_BIN="python3"
 
 echo "Starting the pi hardware publisher against EMQX ($MQTT_HOST:$PORT)..."
-"$PYTHON_BIN" "$SCRIPT_DIR/data/data_source.py"
+"$PYTHON_BIN" "$SCRIPT_DIR/data_source.py"

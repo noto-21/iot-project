@@ -240,8 +240,8 @@ def main():
                     source_label = "DHT11 (Hardware)"
                     data_source = "hardware"
                 else:
-                    current_temp = drift_toward_target(current_temp, BASE_TEMPERATURE)
-                    source_label = "Simulated Fallback (Normal)"
+                    current_temp = 24.2  # explicit simulated fallback, not a hardware reading
+                    source_label = "Simulated Fallback (24.2 C)"
                     data_source = "fake"
             else:
                 current_temp = drift_toward_target(current_temp, extreme_target)
