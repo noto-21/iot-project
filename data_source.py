@@ -185,8 +185,8 @@ def configure_tls(client: mqtt.Client, ca_path: Optional[str]) -> None:
             sys.exit(1)
         client.tls_set(ca_certs=ca_path, cert_reqs=ssl.CERT_REQUIRED)
 
-from backend.ingestion.devices import registered_devices
-from backend.ingestion.year_replay import replay_year
+# from backend.ingestion.devices import registered_devices
+# from backend.ingestion.year_replay import replay_year
 
 def main():
     if not BROKER:
