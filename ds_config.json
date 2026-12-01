@@ -3,12 +3,43 @@
         "device_id": "temp-sensor-001",
         "base_temperature": 22.0,
         "variance": 0.5,
-        "reading_interval": 2
+        "reading_interval": 2,
+        "extreme_high": 35.0,
+        "extreme_low": 10.0,
+        "drift_step": 1.5,
+        "serial_port": "/dev/ttyACM0",
+        "baud_rate": 9600
     },
     "mqtt": {
-        "broker": "localhost",
-        "port": 1883,
-        "username": "iot_project",
-        "password": "iot2026"
+        "port": 8883,
+        "ca_cert": "certs/emqxsl-ca.crt"
+    },
+    "devices": [
+        {
+            "device_id": "temp-sensor-001",
+            "room_name": "living room",
+            "base_temperature": 22
+        },
+        {
+            "device_id": "temp-sensor-002",
+            "room_name": "bedroom",
+            "base_temperature": 21
+        },
+        {
+            "device_id": "temp-sensor-003",
+            "room_name": "kitchen",
+            "base_temperature": 24
+        },
+        {
+            "device_id": "temp-sensor-004",
+            "room_name": "basement",
+            "base_temperature": 19.5
+        }
+    ],
+    "simulation": {
+        "dataset": "backend/ml/datasets/processed/intel_four_sensor_365d_seed20261202_random.csv",
+        "mode": "live_fault_demo",
+        "seed": 20261204,
+        "profile": "model"
     }
 }
