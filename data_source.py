@@ -1,6 +1,6 @@
 """
 Raspberry Pi + Arduino DHT11 sensor node for temp-sensor-001 (Living Room).
-Connects to EMQX Cloud over TLS using credentials from .env.
+Connects to EMQX Cloud over TLS using separate publisher/subscriber logins from .env.
 
 Subscribes to iot/sensors/<device_id>/thermostat:
 - "ON"  / "pi"  -> streams live Arduino DHT11 serial readings (falls back to baseline if unplugged)
@@ -49,26 +49,21 @@ BROKER = os.getenv("MQTT_HOST") or mqtt_config.get("broker", "")
 PORT = int(os.getenv("MQTT_PORT") or mqtt_config.get("port", 8883))
 TOPIC = f"iot/sensors/{DEVICE_ID}/temperature"
 CONTROL_TOPIC = f"iot/sensors/{DEVICE_ID}/thermostat"
-USERNAME = (
-    os.getenv("MQTT_PUBLISHER_USERNAME")
-    or os.getenv("MQTT_USERNAME")
-    or mqtt_config.get("username")
-)
-PASSWORD = (
-    os.getenv("MQTT_PUBLISHER_PASSWORD")
-    or os.getenv("MQTT_PASSWORD")
-    or mqtt_config.get("password")
-)
+
+PUB_USERNAME = os.getenv("MQTT_PUBLISHER_USERNAME") or os.getenv("MQTT_USERNAME") or mqtt_config.get("username")
+PUB_PASSWORD = os.getenv("MQTT_PUBLISHER_PASSWORD") or os.getenv("MQTT_PASSWORD") or mqtt_config.get("password")
+SUB_USERNAME = os.getenv("MQTT_USERNAME") or PUB_USERNAME
+SUB_PASSWORD = os.getenv("MQTT_PASSWORD") or PUB_PASSWORD
 CA_CERT = os.getenv("MQTT_CA_CERT") or mqtt_config.get("ca_cert", "certs/emqxsl-ca.crt")
 
 # Runtime state
-is_connected = False
+pub_connected = False
+sub_connected = False
 thermostat_active = False
 extreme_target = EXTREME_HIGH
 
 
 def resolve_ca_cert(cert_value: str) -> Optional[str]:
-    """Finds the CA cert whether given as an absolute path or relative to script/repo root."""
     if not cert_value:
         return None
     p = Path(cert_value)
@@ -82,10 +77,9 @@ def resolve_ca_cert(cert_value: str) -> Optional[str]:
 
 
 def connect_dht11() -> Optional[Serial]:
-    """Attempts to open the Arduino USB serial connection. Returns None if unavailable."""
     try:
         ser = Serial(SERIAL_PORT, BAUD_RATE, timeout=2)
-        time.sleep(2)  # Allow Arduino auto-reset
+        time.sleep(2)
         print(f"[INFO] Connected to DHT11 hardware on {SERIAL_PORT}")
         return ser
     except Exception as e:
@@ -94,7 +88,6 @@ def connect_dht11() -> Optional[Serial]:
 
 
 def read_dht11_temperature(ser: Optional[Serial]) -> Optional[float]:
-    """Reads a fresh temperature reading from the Arduino over USB Serial."""
     if ser is None or not ser.is_open:
         return None
     try:
@@ -109,19 +102,16 @@ def read_dht11_temperature(ser: Optional[Serial]) -> Optional[float]:
 
 
 def drift_toward_target(current_temp: float, target_temp: float) -> float:
-    """Moves current_temp smoothly toward target_temp with realistic variance."""
     diff = target_temp - current_temp
     if abs(diff) > DRIFT_STEP:
         step = DRIFT_STEP if diff > 0 else -DRIFT_STEP
     else:
-        step = diff * 0.5  # Settle gently once near the target
-
+        step = diff * 0.5
     fluctuation = random.uniform(-VARIANCE, VARIANCE)
     return round(current_temp + step + fluctuation, 2)
 
 
 def parse_thermostat_command(raw_payload: str) -> Optional[bool]:
-    """Accepts plain text ('ON'/'OFF', 'true'/'false', 'pi'/'sim') or JSON payloads."""
     text = raw_payload.strip()
     try:
         data = json.loads(text)
@@ -146,15 +136,28 @@ def parse_thermostat_command(raw_payload: str) -> Optional[bool]:
     return None
 
 
-def on_connect(client, userdata, flags, rc, properties=None):
-    global is_connected
+def on_pub_connect(client, userdata, flags, rc, properties=None):
+    global pub_connected
     if rc == 0:
-        print(f"Connected to EMQX Broker at {BROKER}:{PORT}!")
-        client.subscribe(CONTROL_TOPIC, qos=1)
-        print(f"Subscribed to thermostat control topic: {CONTROL_TOPIC}")
-        is_connected = True
+        print(f"[PUB] Connected to EMQX Broker at {BROKER}:{PORT} as {PUB_USERNAME}")
+        pub_connected = True
     else:
-        print(f"Failed to connect, return code: {rc}")
+        print(f"[PUB] Failed to connect, return code: {rc}")
+
+
+def on_sub_connect(client, userdata, flags, rc, properties=None):
+    global sub_connected
+    if rc == 0:
+        print(f"[SUB] Connected to EMQX Broker at {BROKER}:{PORT} as {SUB_USERNAME}")
+        client.subscribe(CONTROL_TOPIC, qos=1)
+        sub_connected = True
+    else:
+        print(f"[SUB] Failed to connect, return code: {rc}")
+
+
+def on_subscribe(client, userdata, mid, reason_code_list, properties=None):
+    codes = [str(rc) for rc in reason_code_list]
+    print(f"[SUB] Subscription result for {CONTROL_TOPIC}: {', '.join(codes)}")
 
 
 def on_message(client, userdata, msg):
@@ -175,6 +178,14 @@ def on_message(client, userdata, msg):
             print(f"\n>>> [THERMOSTAT OFF] Resuming extreme mock data (target: {extreme_target}°C) <<<\n")
 
 
+def configure_tls(client: mqtt.Client, ca_path: Optional[str]) -> None:
+    if PORT == 8883 or os.getenv("MQTT_TLS", "").lower() == "true":
+        if not ca_path or not Path(ca_path).is_file():
+            print(f"[ERROR] CA certificate not found at: {ca_path}")
+            sys.exit(1)
+        client.tls_set(ca_certs=ca_path, cert_reqs=ssl.CERT_REQUIRED)
+
+
 def main():
     if not BROKER:
         print("[ERROR] MQTT_HOST is not set in .env (or ds_config.json). Exiting.")
@@ -183,30 +194,38 @@ def main():
     print(f"Starting Raspberry Pi sensor node for device: {DEVICE_ID}")
     print("Press Ctrl+C to stop.\n")
 
+    ca_path = resolve_ca_cert(CA_CERT)
     ser = connect_dht11()
 
-    client = mqtt.Client(
-        client_id=f"pi-node-{DEVICE_ID}",
+    # Publisher client (uses MQTT_PUBLISHER_USERNAME)
+    pub_client = mqtt.Client(
+        client_id=f"pi-node-pub-{DEVICE_ID}",
         callback_api_version=CallbackAPIVersion.VERSION2,
     )
-    if USERNAME and PASSWORD:
-        client.username_pw_set(USERNAME, PASSWORD)
+    if PUB_USERNAME and PUB_PASSWORD:
+        pub_client.username_pw_set(PUB_USERNAME, PUB_PASSWORD)
+    configure_tls(pub_client, ca_path)
+    pub_client.on_connect = on_pub_connect
 
-    if PORT == 8883 or os.getenv("MQTT_TLS", "").lower() == "true":
-        ca_path = resolve_ca_cert(CA_CERT)
-        if not ca_path or not Path(ca_path).is_file():
-            print(f"[ERROR] CA certificate not found at: {ca_path}")
-            sys.exit(1)
-        client.tls_set(ca_certs=ca_path, cert_reqs=ssl.CERT_REQUIRED)
+    # Subscriber client (uses MQTT_USERNAME)
+    sub_client = mqtt.Client(
+        client_id=f"pi-node-sub-{DEVICE_ID}",
+        callback_api_version=CallbackAPIVersion.VERSION2,
+    )
+    if SUB_USERNAME and SUB_PASSWORD:
+        sub_client.username_pw_set(SUB_USERNAME, SUB_PASSWORD)
+    configure_tls(sub_client, ca_path)
+    sub_client.on_connect = on_sub_connect
+    sub_client.on_subscribe = on_subscribe
+    sub_client.on_message = on_message
 
-    client.on_connect = on_connect
-    client.on_message = on_message
-    client.connect(BROKER, PORT, 60)
-    client.loop_start()
+    pub_client.connect(BROKER, PORT, 60)
+    sub_client.connect(BROKER, PORT, 60)
+    pub_client.loop_start()
+    sub_client.loop_start()
 
-    print(f"Connecting to EMQX Broker at {BROKER}:{PORT}...")
     try:
-        while not is_connected:
+        while not (pub_connected and sub_connected):
             time.sleep(0.1)
 
         current_temp = BASE_TEMPERATURE
@@ -244,7 +263,7 @@ def main():
                 "seed_batch": "pi_living_room_node",
             }
 
-            info = client.publish(TOPIC, json.dumps(payload), qos=1)
+            info = pub_client.publish(TOPIC, json.dumps(payload), qos=1)
             info.wait_for_publish(timeout=10)
             print(f"Published to {TOPIC} [{source_label}]:")
             pp(payload, indent=4)
@@ -258,8 +277,10 @@ def main():
         if ser is not None and ser.is_open:
             ser.close()
             print("Closed serial port.")
-        client.loop_stop()
-        client.disconnect()
+        sub_client.loop_stop()
+        sub_client.disconnect()
+        pub_client.loop_stop()
+        pub_client.disconnect()
         print("Disconnected from MQTT Broker.")
 
 
