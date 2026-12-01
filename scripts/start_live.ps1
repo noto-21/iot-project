@@ -2,11 +2,20 @@
 param(
     [switch]$SetupOnly,
     [switch]$RefreshOnly,
+    [switch]$RealSensor,
+    [ValidateSet('ali', 'sami')]
+    [string]$Laptop,
     [ValidateSet("api", "subscriber", "dashboard", "publisher")]
     [string]$Only
 )
 
 $ErrorActionPreference = 'Stop'
+# one shared demo publisher avoids competing fake readings from both laptops.
+if ($Laptop) {
+    $RealSensor = $true
+    if ($Laptop -eq 'sami') { $RefreshOnly = $true }
+    if ($Only) { throw '-Laptop starts its complete profile; do not combine it with -Only.' }
+}
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $python = Join-Path (Get-Location) '.venv\Scripts\python.exe'
 
@@ -89,5 +98,11 @@ if ($SetupOnly) { return }
 $services = if ($Only) { @($Only) } elseif ($RefreshOnly) {
     @('api', 'subscriber', 'dashboard')
 } else { @('api', 'subscriber', 'dashboard', 'publisher') }
-& $python -u -B -m scripts.live_pipeline --services $services
+$extraArguments = if ($RealSensor) { @('--real-device', 'temp-sensor-001') } else { @() }
+if ($Laptop) {
+    $clientId = if ($Laptop -eq 'sami') { 'ali-temperature-SamisLaptop2' } else { 'ali-temperature-Ali' }
+    $extraArguments += @('--subscriber-id', $clientId)
+    Write-Host "mqtt subscriber: $clientId; living room supplied by the raspberry pi"
+}
+& $python -u -B -m scripts.live_pipeline --services $services @extraArguments
 exit $LASTEXITCODE

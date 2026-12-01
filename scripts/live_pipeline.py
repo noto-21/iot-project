@@ -3,6 +3,7 @@
 import argparse
 import ctypes
 import msvcrt
+import os
 import subprocess
 import sys
 import time
@@ -16,6 +17,16 @@ COMMANDS = {
     "dashboard": ["-m", "Webpage.dashboard"],
     "publisher": ["data_source.py"],
 }
+
+
+def service_environment(service, real_devices=(), subscriber_id=None):
+    """pass source ownership and client identity only to the service using them."""
+    environment = dict(os.environ)
+    if service == "publisher" and real_devices:
+        environment["IOT_REAL_DEVICE_IDS"] = ",".join(real_devices)
+    if service == "subscriber" and subscriber_id:
+        environment["MQTT_CLIENT_ID"] = subscriber_id
+    return environment
 
 
 class BasicLimits(ctypes.Structure):
@@ -84,6 +95,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--services", nargs="+", choices=COMMANDS, default=list(COMMANDS))
     parser.add_argument("--duration", type=float, help="stop after a limited verification run")
+    parser.add_argument("--subscriber-id", help="unique mqtt subscriber identity for this laptop")
+    parser.add_argument(
+        "--real-device",
+        action="append",
+        default=[],
+        help="device id supplied by an external pi publisher",
+    )
     args = parser.parse_args()
     runtime = ROOT / ".runtime"
     runtime.mkdir(exist_ok=True)
@@ -107,12 +125,15 @@ def main():
         print("dashboard: http://127.0.0.1:8053 | ctrl+c stops the pipeline", flush=True)
 
         def start_service(service):
+            # only the simulator needs this setting; subscriber still accepts all four ids.
+            environment = service_environment(service, args.real_device, args.subscriber_id)
             child = subprocess.Popen(
                 [sys.executable, "-u", "-B", *COMMANDS[service]],
                 cwd=ROOT,
                 stdout=logs[service],
                 stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NO_WINDOW,
+                env=environment,
             )
             children[service] = child
             if not api.AssignProcessToJobObject(job, wintypes.HANDLE(child._handle)):

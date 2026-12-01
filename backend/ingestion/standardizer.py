@@ -1,11 +1,5 @@
-"""normalize once, then prepare separate model and database representations.
 
-normalization is not model inference. the model output is supplied separately.
-"""
-
-# file flow:
-# normalize units/time once -> prepare model features -> merge the supplied prediction into
-# database columns.
+"""normalize sensor readings and prepare model and database inputs."""
 
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -16,89 +10,75 @@ from backend.ingestion.validation import PredictionResult, SensorMessage
 
 
 class Standardizer:
-    """share the exact transformations between future training and live inference."""
-
     def __init__(self, room_mapping=None, room_encoder=None):
-        # room names come from devices; encoding comes from trained model metadata later.
-        # an unknown category stays null instead of inventing an unstable numeric label.
+        # map registered device ids to room names
         self.room_mapping = dict(room_mapping or {})
+
+        # map room names to numerical values when an encoder is available
         self.room_encoder = dict(room_encoder or {})
 
     def normalize(self, payload: dict, topic: str) -> dict:
 
-        # STEP 1: Validate incoming sensor data.
-        # Ensure the message follows the expected schema,
-        # contains required fields and has valid data types.
+        # validate the required fields and data types
         message = SensorMessage.model_validate(payload)
 
-        # STEP 2: Verify device identity consistency.
-        # Ensure the device ID inside the JSON matches the MQTT topic.
-        # Reject inconsistent messages before further processing.
+        # ensure the device id matches the mqtt topic
         if topic != f"iot/sensors/{message.device_id}/temperature":
             raise ValueError("device id does not match topic")
 
-        # STEP 3: Initialize data quality flags.
-        # These flags document changes made to the original data.
-        flags = []
+        flags = []  # track changes made to the original measurement
 
-        # Record whether a numeric string was converted into a number.
         if isinstance(payload["metrics"]["temperature"], str):
             flags.append("numeric_string_converted")
 
-        # Retrieve the validated temperature value.
         value = message.metrics.temperature
 
-        # STEP 4: Standardize temperature units.
-        # Convert Fahrenheit to Celsius so all stored readings
-        # use the same unit for queries, comparisons and ML.
+        # convert fahrenheit to celsius for consistent measurements
         if message.metrics.units == "F":
             value = (value - 32) * (5 / 9)
             flags.append("converted_fahrenheit")
 
-        # STEP 5: Classify the temperature using fixed thresholds.
-        # Cold:   <= 19°C
-        # Normal: > 19°C and < 24.5°C
-        # Hot:    >= 24.5°C
-        # This is rule-based classification, not ML anomaly detection.
+        # classify temperature independently of the ml prediction
+        # cold: <= 19, hot: >= 24.5, otherwise normal
         status = "cold" if value <= 19 else "hot" if value >= 24.5 else "normal"
 
-        # STEP 6: Return a standardized dictionary.
-        # This dictionary will be passed to the database storage layer.
+        # return the normalized reading for further processing
         return dict(
-            # Sensor identification
             device_id=message.device_id,
-            # Standardized timestamp
             timestamp=message.timestamp.isoformat(),
-            # Normalized temperature in Celsius
             temperature_c=value,
-            # Temperature classification calculated by the backend
             temperature_status=status,
-            # Original status reported by the sensor
             reported_status=message.status,
-            # Record transformations performed during normalization
             quality_flags=flags,
-            # Preserve the original JSON payload for auditing,
-            # debugging and potential future reprocessing.
-            raw=deepcopy(payload),
-            # common room/unit/schema metadata; predictions belong to the later merge.
+            raw=deepcopy(payload),  # preserve the original json
             room_name=self.room_mapping.get(message.device_id),
             units="C",
             schema_version=1,
         )
 
     def prepare_model_input(self, normalized: dict, history=()) -> dict:
-        """return only model features, never raw json or database credentials."""
+
+        # calculate features using the current reading and recent history
         features = _temporal_features(normalized, list(history))
-        # readiness labels are metadata, not numerical estimator inputs.
+
+        # remove the readiness label from the feature dictionary
         features.pop("feature_status", None)
+
         timestamp = datetime.fromisoformat(normalized["timestamp"])
+
         features["day_of_week"] = timestamp.weekday()
-        features["room_encoded"] = self.room_encoder.get(normalized.get("room_name"))
+        features["room_encoded"] = self.room_encoder.get(
+            normalized.get("room_name")
+        )
+
         return features
 
     def prepare_database_input(self, normalized: dict, prediction: dict, features=None) -> dict:
-        """merge prediction and features, then validate the actual postgres column names."""
+
+        # validate the prediction before attaching it to the reading
         result = PredictionResult.model_validate(prediction)
+
+        # combine the measurement, features and prediction into a database record
         record = Reading(
             device_id=normalized["device_id"],
             measured_at=normalized["timestamp"],
@@ -110,81 +90,104 @@ class Standardizer:
             processing={
                 "schema_version": 1,
                 "features": features,
+
+                # check whether previous readings and peer data are available
                 "feature_status": "available"
                 if features
                 and features.get("window_reading_count", 0) > 1
                 and features.get("other_rooms_count", 0) > 0
                 else "insufficient_context",
+
                 "temperature_status": normalized["temperature_status"],
                 "prediction": result.model_dump(mode="json", exclude_unset=True),
             },
         )
-        # these two underscore fields are internal metadata, not readings table columns.
-        # the writer removes them before passing the record to its pydantic table model.
+
+        # convert the record into a dictionary for the database writer
         return record.model_dump(mode="json") | {
-            # use one utc spelling across both representations and duplicate keys.
             "measured_at": record.measured_at.isoformat(),
             "received_at": record.received_at.isoformat(),
+
+            # internal fields used during processing, not database columns
             "_event_id": normalized.get("_event_id"),
             "_room_name": normalized.get("room_name"),
         }
 
 
 def _temporal_features(reading: dict, history: list[dict], window_seconds: int = 300) -> dict:
-    """use only measurements at or before this reading, never future batch rows."""
-    # example: for a reading measured at 12:05, the default window is 12:00..12:05.
-    # even if the batch contains 12:06 data, it cannot influence the 12:05 features.
+
+    # establish a five-minute window ending at the current measurement
     at = datetime.fromisoformat(reading["timestamp"])
     cutoff = at - timedelta(seconds=window_seconds)
+
+    # include only active historical readings within the window
+    # exclude future measurements from the calculation
     eligible = [
         row
         for row in history
         if cutoff <= datetime.fromisoformat(row["timestamp"]) <= at
         and row["reported_status"] == "active"
     ]
-    # separate this sensor's strictly earlier readings from the other sensors.
-    # sorting by measurement time handles messages that arrived out of order.
+
+    # retrieve earlier readings from the same sensor
+    # sort by measurement time to handle out-of-order arrivals
     own = sorted(
         [
             row
             for row in eligible
-            if row["device_id"] == reading["device_id"] and row["timestamp"] < reading["timestamp"]
+            if row["device_id"] == reading["device_id"]
+            and row["timestamp"] < reading["timestamp"]
         ],
         key=lambda row: row["timestamp"],
     )
-    # "previous" means the newest earlier measurement inside the current window.
-    # an old reading outside that window does not become an artificial recent baseline.
-    previous = own[-1] if own else None
+
+    previous = own[-1] if own else None  # latest earlier measurement
+
+    # calculate the rolling average, including the current reading once
     values = [row["temperature_c"] for row in own] + [reading["temperature_c"]]
-    # this rolling mean includes the current reading once and weights each sample equally.
     average = mean(values)
+
     peers = {}
-    # one latest fresh value per peer prevents a fast-reporting sensor from dominating
-    # the house comparison. ids currently stand in for rooms, not room-grouped sensors.
+
+    # keep the latest reading from each other sensor
+    # only include peer measurements up to 30 seconds old
     for row in sorted(eligible, key=lambda row: row["timestamp"]):
         age = (at - datetime.fromisoformat(row["timestamp"])).total_seconds()
+
         if row["device_id"] != reading["device_id"] and age <= 30:
             peers[row["device_id"]] = row["temperature_c"]
-    # null means "not enough information", not a measured temperature of zero.
+
+    # calculate the average temperature across available peer sensors
     baseline = mean(peers.values()) if peers else None
+
+    # calculate the temperature change since the previous measurement
     delta = reading["temperature_c"] - previous["temperature_c"] if previous else None
+
+    # calculate the actual time between measurements in seconds
     elapsed = (
-        (at - datetime.fromisoformat(previous["timestamp"])).total_seconds() if previous else None
+        (at - datetime.fromisoformat(previous["timestamp"])).total_seconds()
+        if previous else None
     )
-    # dividing change by real elapsed seconds handles irregular publishing intervals.
-    # multiplying by 60 converts degrees/second to degrees/minute.
-    # the utc hour is a simple daily-pattern feature, not the room's local hour.
+
+    # return the calculated features and context information
+    # missing historical context is represented by none rather than zero
     return {
         "temperature_c": reading["temperature_c"],
         "change_since_previous_c": delta,
+
+        # convert temperature change per second into change per minute
         "rate_c_per_minute": delta * 60 / elapsed if elapsed else None,
+
         "rolling_average_c": average,
         "deviation_from_average_c": reading["temperature_c"] - average,
         "window_reading_count": len(values),
         "window_seconds": window_seconds,
+
+        # compare the current temperature against other sensors
         "other_rooms_average_c": baseline,
         "difference_from_other_rooms_c": reading["temperature_c"] - baseline if peers else None,
         "other_rooms_count": len(peers),
+
         "hour_utc": at.hour,
         "feature_status": "available" if previous and peers else "insufficient_context",
     }

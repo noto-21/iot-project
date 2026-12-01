@@ -103,7 +103,7 @@ def demo_values(elapsed, seed=20261204):
     return {device: round(value, 2) for device, value in values.items()}
 
 
-def publish_demo(publish, limit=None, seed=20261204):
+def publish_demo(publish, limit=None, seed=20261204, excluded_devices=()):
     """start once; publish every two seconds and repeat six-minute room-specific fault cycles."""
     batch = "fake-random-trends-" + uuid4().hex[:8]
     start = time.monotonic()
@@ -115,6 +115,9 @@ def publish_demo(publish, limit=None, seed=20261204):
 
         # publish actual simulated measurements; subscriber/ml decide their status.
         for device, value in demo_values(elapsed, seed).items():
+            # a physical publisher owns these ids; never mix in simulated readings.
+            if device in excluded_devices:
+                continue
             publish(
                 f"iot/sensors/{device}/temperature",
                 dict(
@@ -147,6 +150,8 @@ def publish_demo(publish, limit=None, seed=20261204):
             ("temp-sensor-003", "kitchen"),
             ("temp-sensor-004", "basement"),
         ):
+            if device in excluded_devices:
+                continue
             print(f"[{room}] {device}: {values[device]:.2f} c", flush=True)
         tick += 1
         # avoid catch-up bursts after sleep or a slow broker.

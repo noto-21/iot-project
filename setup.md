@@ -1,5 +1,106 @@
 # setup
 
+## shortest command for sami's laptop and the existing pi publisher
+
+from cmd in the project folder, run:
+
+```cmd
+start.cmd
+```
+
+first fill in this laptop's root `.env` using the existing private credentials;
+python 3.13 and internet access are required. the command prepares dependencies
+and starts the subscriber, api, dashboard and three fake-room publishers together.
+the connected pi supplies `temp-sensor-001` on
+`iot/sensors/temp-sensor-001/temperature`; living-room simulation is excluded.
+open http://127.0.0.1:8053/ and keep the terminal open. ctrl+c stops the laptop
+services. the subscriber uses `MQTT_CLIENT_ID` from `.env` if set, otherwise a
+machine-specific id. use `ali-temperature-SamisLaptop2` on sami's laptop and
+`ali-temperature-Ali` on ali's laptop if matching the existing emqx client names.
+
+run `start.cmd` on only one laptop at a time because it owns the fake rooms.
+close any old simulation launcher before starting it. another laptop can use the
+receive-only `-Laptop sami` profile below while this one owns simulation. all
+publishers/subscribers use the cloud broker; do not configure the pi's public ip
+as the mqtt broker. keep the existing pi publisher running independently. this
+command cannot start a remote pi without ssh configuration.
+
+## real living-room sensor through the raspberry pi
+
+### ali and sami laptops receiving the same pi
+
+keep the existing pi publisher running as `pi-node-temp-sensor-001` with its
+`noah_publisher` login. both laptops use their own local `.env` with the
+`backend_subscriber` mqtt login and its password. the public client ip/port shown
+in emqx is connection metadata, not a broker address to enter in configuration.
+
+on ali's laptop:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start_live.ps1 -Laptop ali
+```
+
+on sami's laptop:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start_live.ps1 -Laptop sami
+```
+
+ali runs subscriber `ali-temperature-Ali`, api, dashboard and the three simulated
+rooms. sami runs subscriber `ali-temperature-SamisLaptop2`, api and dashboard,
+without another simulator. the pi alone publishes living-room measurements. each
+laptop opens its own http://127.0.0.1:8053/ dashboard. both subscribers receive the
+same broker messages and may try to store them; the database device/timestamp
+unique constraint prevents duplicate measurements. local pending indicators and
+model state can differ across laptops; the cloud keeps the first stored prediction.
+do not run either profile twice or reuse these client ids on another machine.
+
+the launcher starts services on the laptop where it runs; it does not remotely
+start the pi or the other laptop. if ali stops, the three fake rooms stop receiving
+new data; the independently running pi can continue publishing living room.
+
+close the previous pipeline terminal, then start the laptop with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start_live.ps1 -RealSensor
+```
+
+this starts the existing subscriber, api, dashboard and three simulated rooms.
+`temp-sensor-001` is reserved for the pi; the laptop does not generate its readings.
+without `-RealSensor`, the original four-room simulation remains available.
+open http://127.0.0.1:8053/ after startup. the pi publisher must run separately.
+
+the pi must publish fresh utc json to `iot/sensors/temp-sensor-001/temperature`:
+
+```json
+{"device_id":"temp-sensor-001","timestamp":"2026-11-30T21:00:00+00:00","metrics":{"temperature":22.3,"units":"C"},"status":"active","source":"hardware"}
+```
+
+the timestamp above is an example; generate the current timestamp for every reading.
+use the same cloud host, tls port 8883, ca certificate and publisher credentials on
+the pi. the laptop uses subscriber credentials; no database password is needed on
+the pi. a mqtt client being connected does not prove it is publishing measurements.
+
+to check broker delivery from a second laptop terminal:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m scripts.watch_sensor --seconds 30
+```
+
+this observer prints the first non-retained living-room message and exits. inspect
+its timestamp, temperature and `source`; success verifies mqtt delivery, not a
+database commit. ensure no other simulator publishes the same device id.
+check `.runtime/subscriber.log` for cloud persistence results.
+
+branch inspection: `origin/data` at `9e60de1` contains a pi serial publisher and an
+arduino dht11 sketch. despite the sketch folder name mentioning bluetooth, the
+checked-in sketch prints usb serial temperatures at 9600 baud; the publisher reads
+`/dev/ttyACM0`. it starts with simulated data until its thermostat topic receives
+`ON`/`pi`, and can fall back to simulation if hardware fails. do not mistake that
+output for real bluetooth measurements. the current laptop integration accepts
+your existing pi mqtt publisher; implementing the bluetooth receiver requires the
+actual esp32 bluetooth sketch/protocol.
+
 ## 1. one-command startup on windows
 
 install 64-bit python 3.13 once. fill in the root `.env` settings described below, then run this from the project folder:

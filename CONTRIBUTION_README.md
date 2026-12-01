@@ -116,7 +116,7 @@ the current simulation repeats six-minute cycles with recovery and quiet periods
 
 - living room stays around 22.1 c with small variation.
 - bedroom rises from about 22 c toward 28 c, then returns.
-- kitchen moves from about 22.3 c toward 25 c, then 19 c, then returns.
+- kitchen moves from abso iout 22.3 c toward 25 c, then 19 c, then returns.
 - basement falls from about 22.4 c toward 15 c, then returns.
 
 the saved isolation forest runs independently from offline training. an alert combines its raw model flag with a separate baseline-deviation gate. model scores are not calibrated probabilities. synthetic expected-anomaly labels are for audit/evaluation, not predictive inputs.

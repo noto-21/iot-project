@@ -107,6 +107,12 @@ def main():
     load_dotenv(ROOT / ".env", override=False)
     config_path = ROOT / "ds_config.json"
     config = json.loads(config_path.read_text())
+    # the laptop may simulate three rooms while the pi owns the living-room id.
+    real_devices = set(filter(None, os.getenv("IOT_REAL_DEVICE_IDS", "").split(",")))
+    if real_devices - registered_devices().keys():
+        parser.error("IOT_REAL_DEVICE_IDS contains an unregistered device")
+    if real_devices and (args.year or args.legacy or args.generate_year or args.dry_run):
+        parser.error("real-device mode supports the live demo only")
     if args.generate_year:
         from scripts.generate_intel_year import generate
 
@@ -123,10 +129,14 @@ def main():
     year = args.year or (
         Path(config["simulation"]["dataset"]) if config.get("simulation") else None
     )
-    demo = args.demo or (
-        not args.year
-        and not args.legacy
-        and config.get("simulation", {}).get("mode") == "live_fault_demo"
+    demo = (
+        bool(real_devices)
+        or args.demo
+        or (
+            not args.year
+            and not args.legacy
+            and config.get("simulation", {}).get("mode") == "live_fault_demo"
+        )
     )
     if not demo and not args.legacy and year is None:
         parser.error("generate a year first, or explicitly choose --legacy")
@@ -147,7 +157,9 @@ def main():
         if demo:
             from backend.ingestion.demo_source import publish_demo
 
-            publish_demo(publish, args.limit, seed=args.seed)
+            if real_devices:
+                print("physical mqtt devices: " + ", ".join(sorted(real_devices)), flush=True)
+            publish_demo(publish, args.limit, seed=args.seed, excluded_devices=real_devices)
         elif args.legacy:
             publish_legacy(publish, config, args.limit)
         else:
