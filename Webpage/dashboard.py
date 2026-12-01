@@ -1,33 +1,53 @@
 """sami's floor-plan dashboard connected to the authenticated backend api.
 
+
 run from the project root: python -B -m Webpage.dashboard
 all sensor values, predictions and alerts come from supabase through the api.
 """
 
+
 # file flow:
 # poll the api -> render rooms, temperatures, history and alerts.
+
 
 from datetime import datetime, timezone
 from statistics import mean
 from threading import Lock
 
-import dash_svg as svg
 import httpx
+
+
+import dash_svg as svg
 import plotly.graph_objects as go
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
+
 from Webpage.data_client import snapshot
+
+
+import os
+import ssl
+import paho.mqtt.publish as publish
+
+#imports for switching simulated script with raspberry pi
+from pathlib import Path
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env", override=False)
 
 app = Dash(__name__, title="home temperature")
 POLL_LOCK = Lock()
 COLD_THRESHOLD = 19.0
-HOT_THRESHOLD = 24.5
+HOT_THRESHOLD = 30.5
 INITIAL_ROOMS = {
     "temp-sensor-001": dict(name="Living room", rect=dict(x=20, y=20, w=310, h=210)),
     "temp-sensor-002": dict(name="Bedroom", rect=dict(x=340, y=20, w=240, h=210)),
     "temp-sensor-003": dict(name="Kitchen", rect=dict(x=20, y=240, w=210, h=190)),
     "temp-sensor-004": dict(name="Basement", rect=dict(x=240, y=240, w=340, h=190)),
 }
+
+
 
 
 def get_thermal_style(temp: float):
@@ -47,6 +67,8 @@ def format_signed(value: float | None, unit: str = "°c") -> str:
     return f"{sign}{value:.2f}{unit}"
 
 
+
+
 def explain_anomaly(row: dict, temp: float | None) -> tuple[str, str]:
     """return (headline, explanation) describing why this room is normal, warming up, or anomalous."""
     pred_status = row.get("prediction_status", "not_ready")
@@ -57,6 +79,7 @@ def explain_anomaly(row: dict, temp: float | None) -> tuple[str, str]:
     score = row.get("anomaly_score")
     threshold = row.get("score_threshold")
 
+
     if pred_status != "scored" and not is_anomaly:
         return (
             "model warming up",
@@ -64,29 +87,25 @@ def explain_anomaly(row: dict, temp: float | None) -> tuple[str, str]:
             "before isolation forest scoring begins.",
         )
 
+
     if is_anomaly:
         details = []
         if reason:
             details.append(f"trigger: {reason}.")
         if dev_base is not None:
             direction = "above" if dev_base >= 0 else "below"
-            details.append(
-                f"reading is {abs(dev_base):.2f}°c {direction} this room's learned baseline."
-            )
+            details.append(f"reading is {abs(dev_base):.2f}°c {direction} this room's learned baseline.")
         if dev_house is not None:
             direction = "warmer" if dev_house >= 0 else "cooler"
-            details.append(
-                f"room is {abs(dev_house):.2f}°c {direction} than the rest of the house."
-            )
+            details.append(f"room is {abs(dev_house):.2f}°c {direction} than the rest of the house.")
         if score is not None and threshold is not None:
-            details.append(
-                f"isolation forest score ({score:.3f}) crossed threshold ({threshold:.3f})."
-            )
+            details.append(f"isolation forest score ({score:.3f}) crossed threshold ({threshold:.3f}).")
         if not details:
             details.append(
                 "isolation forest flagged this reading as an unusual pattern compared to recent household trends."
             )
         return ("unusual thermal pattern detected", " ".join(details))
+
 
     if temp is not None and temp >= HOT_THRESHOLD:
         return (
@@ -99,10 +118,13 @@ def explain_anomaly(row: dict, temp: float | None) -> tuple[str, str]:
             f"temperature dropped below the {COLD_THRESHOLD:.1f}°c comfort limit, though the ml pattern remains consistent.",
         )
 
+
     return (
         "behaving normally",
         "temperature aligns with this room's learned baseline and the rest of the house.",
     )
+
+
 
 
 def build_room_svg(device_id: str, room: dict, is_selected: bool):
@@ -110,16 +132,18 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
     x, y, w, h = room["rect"]["x"], room["rect"]["y"], room["rect"]["w"], room["rect"]["h"]
     value = room.get("temp")
 
-    fill, stroke, badge = (
-        get_thermal_style(value) if value is not None else ("#17212d", "#64748b", "waiting")
-    )
 
     if value is None:
         fill, stroke, badge = "#17212d", "#64748b", "waiting"
     elif not room.get("fresh", False):
         fill, stroke, badge = "#17212d", "#64748b", "stale"
+    elif value >= HOT_THRESHOLD or value <= COLD_THRESHOLD:
+        fill, stroke, badge = get_thermal_style(value)
     elif room.get("is_anomaly") is True:
         fill, stroke, badge = "#401b35", "#f472b6", "anomaly"
+    else:
+        fill, stroke, badge = get_thermal_style(value)
+
 
     return svg.G(
         id=f"room-{device_id}",
@@ -180,8 +204,12 @@ def build_room_svg(device_id: str, room: dict, is_selected: bool):
     )
 
 
+
+
 def panel(children):
     return html.Div(children, className="panel")
+
+
 
 
 app.layout = html.Div(
@@ -190,12 +218,33 @@ app.layout = html.Div(
         dcc.Store(id="rooms-store"),
         dcc.Store(id="selected-room-store", data="temp-sensor-004", storage_type="session"),
         dcc.Interval(id="live-interval", interval=2000, n_intervals=0),
-        html.Header(
-            [
-                html.H1("Smart Home Temperature System"),
-                html.Div("connecting to the backend…", id="connection-status", role="status"),
-            ]
-        ),
+        dcc.Store(id="pi-mode-store", data="sim", storage_type="session"),
+     html.Header(
+         [
+             html.Div(
+                 [
+                     html.H1("Smart Home Temperature System"),
+                     html.Div("connecting to the backend…", id="connection-status", role="status"),
+                 ]
+             ),
+             html.Button(
+                 "Temperature Source Detected: Switch to Raspberry Pi",
+                 id="toggle-pi-btn",
+                 n_clicks=0,
+                 style={
+                     "padding": "10px 16px",
+                     "borderRadius": "8px",
+                     "border": "1px solid #38bdf8",
+                     "backgroundColor": "#0f172a",
+                     "color": "#f8fafc",
+                     "fontWeight": "600",
+                     "cursor": "pointer",
+                 },
+             ),
+         ],
+         style={"display": "flex", "justifyContent": "space-between", "alignItems": "center", "gap": "16px"},
+         
+         ),
         html.Div(id="summary-cards", className="summary-grid"),
         html.Div(
             className="main-grid",
@@ -219,6 +268,8 @@ app.layout = html.Div(
                 dcc.Graph(id="history-chart", config={"displayModeBar": False}),
             ]
         ),
+
+
         panel(
             [
                 html.H2("recent anomaly & threshold alerts"),
@@ -228,6 +279,69 @@ app.layout = html.Div(
     ],
 )
 
+
+
+
+#callback for switched temperature data source
+@app.callback(
+    Output("pi-mode-store", "data"),
+    Output("toggle-pi-btn", "children"),
+    Output("toggle-pi-btn", "style"),
+    Input("toggle-pi-btn", "n_clicks"),
+    State("pi-mode-store", "data"),
+    prevent_initial_call=True,
+)
+def toggle_pi_source(n_clicks, current_mode):
+    if not n_clicks:
+        return no_update, no_update, no_update
+
+    new_mode = "pi" if current_mode == "sim" else "sim"
+    command = "ON" if new_mode == "pi" else "OFF"
+
+    ca_cert = os.environ.get("MQTT_CA_CERT")
+    ca_path = str(ROOT / ca_cert) if ca_cert and not Path(ca_cert).is_absolute() else ca_cert
+
+    publish.single(
+        topic="iot/sensors/temp-sensor-001/thermostat",
+        payload=command,
+        qos=1,
+        retain=True,
+        hostname=os.environ["MQTT_HOST"],
+        port=int(os.environ.get("MQTT_PORT", 8883)),
+        auth={
+            "username": os.environ["MQTT_PUBLISHER_USERNAME"],
+            "password": os.environ["MQTT_PUBLISHER_PASSWORD"],
+        },
+        tls={"ca_certs": ca_path, "cert_reqs": ssl.CERT_REQUIRED},
+    )
+
+    if new_mode == "pi":
+        return (
+            "pi",
+            "Live DHT11 sensor stream(switch to sim)",
+            {
+                "padding": "10px 16px",
+                "borderRadius": "8px",
+                "border": "1px solid #10b981",
+                "backgroundColor": "#064e3b",
+                "color": "#ffffff",
+                "fontWeight": "600",
+                "cursor": "pointer",
+            },
+        )
+    return (
+        "sim",
+        "Temperature Source Detected: Switch to Raspberry Pi",
+        {
+            "padding": "10px 16px",
+            "borderRadius": "8px",
+            "border": "1px solid #38bdf8",
+            "backgroundColor": "#0f172a",
+            "color": "#f8fafc",
+            "fontWeight": "600",
+            "cursor": "pointer",
+        },
+    )
 
 @app.callback(
     Output("rooms-store", "data"),
@@ -273,17 +387,23 @@ def refresh_data(_, previous=None):
     return data, "connected · refreshed " + data["generated_at"][11:19] + " utc"
 
 
+
+
 @app.callback(
     Output("selected-room-store", "data"),
     [Input(f"room-{device}", "n_clicks") for device in INITIAL_ROOMS],
     State("selected-room-store", "data"),
     prevent_initial_call=True,
 )
+
+
 def select_room(*args):
     if not ctx.triggered or not ctx.triggered[0].get("value"):
         return no_update
     triggered = ctx.triggered_id
     return triggered.removeprefix("room-") if triggered else no_update
+
+
 
 
 @app.callback(
@@ -309,6 +429,7 @@ def render_data(data, selected_id):
             is_anomaly=row.get("is_anomaly"),
         )
 
+
     # use the same valid selection for the map and the room inspector.
     selected_id = selected_id if selected_id in rooms else "temp-sensor-004"
     floor = [
@@ -317,6 +438,7 @@ def render_data(data, selected_id):
         )
     ]
     floor += [build_room_svg(device, room, device == selected_id) for device, room in rooms.items()]
+
 
     row = available.get(selected_id, {})
     selected = rooms[selected_id]
@@ -333,6 +455,7 @@ def render_data(data, selected_id):
         if point.get("temperature_c") is not None
     ]
 
+
     # to explain anomalies
     headline, explanation = explain_anomaly(row, value)
     baseline_c = row.get("baseline_c")
@@ -341,11 +464,14 @@ def render_data(data, selected_id):
     score = row.get("anomaly_score")
     score_thresh = row.get("score_threshold")
 
+
     # keep the room inspector focused on temperature, alerts and sensor freshness.
     inspector = [
         html.H2(selected["name"]),
         html.Div(f"{value:.1f}°c" if value is not None else "waiting", className="temperature"),
-        html.Div("alert: " + prediction, className="badge anomaly" if is_anomaly else "badge"),
+        html.Div(
+            "alert: " + prediction, className="badge anomaly" if is_anomaly else "badge"
+        ),
         # Plain-English Anomaly Explanation Box
         html.Div(
             style={
@@ -395,8 +521,6 @@ def render_data(data, selected_id):
         ),
     ]
 
-    if row.get("storage_status") == "pending_cloud":
-        inspector.append(html.P("live reading · queued for cloud storage", className="muted"))
 
     # house averages and alert counts use fresh stored readings only.
     fresh = [r for r in available.values() if r.get("fresh") and r.get("temperature_c") is not None]
@@ -410,6 +534,7 @@ def render_data(data, selected_id):
     summary = [
         panel([html.P(label, className="muted"), html.Strong(value)]) for label, value in cards
     ]
+
 
     # show one temperature line per room over time.
     figure = go.Figure()
@@ -449,6 +574,7 @@ def render_data(data, selected_id):
         legend={"orientation": "h"},
     )
 
+
     # render recent alerts from supabase so the user sees what triggered and when.
     alerts = (data or {}).get("alerts", [])
     if alerts:
@@ -463,10 +589,7 @@ def render_data(data, selected_id):
                     "fontSize": "13px",
                 },
                 children=[
-                    html.Span(
-                        f"[{a.get('time', '--:--:--')}] {a.get('room', 'unknown')}",
-                        style={"fontWeight": "600"},
-                    ),
+                    html.Span(f"[{a.get('time', '--:--:--')}] {a.get('room', 'unknown')}", style={"fontWeight": "600"}),
                     html.Span(a.get("message", ""), className="muted"),
                     html.Span(a.get("type", "alert"), className="badge anomaly"),
                 ],
@@ -474,21 +597,9 @@ def render_data(data, selected_id):
             for a in alerts[:8]
         ]
     else:
-        alerts_ui = [
-            html.P(
-                "no recent alerts recorded — all rooms within expected patterns.", className="muted"
-            )
-        ]
+        alerts_ui = [html.P("no recent alerts recorded — all rooms within expected patterns.", className="muted")]
 
-    updated_at = (data or {}).get("alerts_updated_at")
-    alerts_ui.append(
-        html.P(
-            "alert history last updated " + updated_at[11:19] + " utc; refreshes every 30 seconds"
-            if updated_at
-            else "alert history unavailable; live temperatures update independently",
-            className="muted",
-        )
-    )
+
     return floor, inspector, summary, figure, alerts_ui
 
 

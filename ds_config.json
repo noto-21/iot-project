@@ -3,13 +3,16 @@
         "device_id": "temp-sensor-001",
         "base_temperature": 22.0,
         "variance": 0.5,
-        "reading_interval": 2
+        "reading_interval": 2,
+        "extreme_high": 35.0,
+        "extreme_low": 10.0,
+        "drift_step": 1.5,
+        "serial_port": "/dev/ttyACM0",
+        "baud_rate": 9600
     },
     "mqtt": {
-        "broker": "localhost",
-        "port": 1883,
-        "username": "iot_project",
-        "password": "iot2026"
+        "port": 8883,
+        "ca_cert": "certs/emqxsl-ca.crt"
     },
     "devices": [
         {

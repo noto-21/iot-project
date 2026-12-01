@@ -101,6 +101,13 @@ output for real bluetooth measurements. the current laptop integration accepts
 your existing pi mqtt publisher; implementing the bluetooth receiver requires the
 actual esp32 bluetooth sketch/protocol.
 
+the serial pi publisher from the newer `updated-sami` branch is preserved as
+`pi_publisher.py`; `data_source.py` remains the laptop simulator. for that optional
+usb-serial pi setup install `python -m pip install -r requirements-pi.txt`, then
+run `python pi_publisher.py`. it needs the pi's own `.env`, ca certificate and
+serial device configured. it is not a bluetooth receiver; keep your already
+working pi publisher if it receives your hardware through a different transport.
+
 ## 1. one-command startup on windows
 
 install 64-bit python 3.13 once. fill in the root `.env` settings described below, then run this from the project folder:
