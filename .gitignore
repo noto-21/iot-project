@@ -219,7 +219,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-*.sh
+# *.sh
 
 # Local backend development database and secrets
 *.sqlite3
@@ -234,3 +234,7 @@ backend/ml/datasets/
 
 # local publisher resume checkpoints
 .runtime/
+
+certs/
+
+.env*

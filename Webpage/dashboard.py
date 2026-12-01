@@ -227,20 +227,7 @@ app.layout = html.Div(
                      html.Div("connecting to the backend…", id="connection-status", role="status"),
                  ]
              ),
-             html.Button(
-                 "Temperature Source Detected: Switch to Raspberry Pi",
-                 id="toggle-pi-btn",
-                 n_clicks=0,
-                 style={
-                     "padding": "10px 16px",
-                     "borderRadius": "8px",
-                     "border": "1px solid #38bdf8",
-                     "backgroundColor": "#0f172a",
-                     "color": "#f8fafc",
-                     "fontWeight": "600",
-                     "cursor": "pointer",
-                 },
-             ),
+             
          ],
          style={"display": "flex", "justifyContent": "space-between", "alignItems": "center", "gap": "16px"},
          
@@ -279,69 +266,6 @@ app.layout = html.Div(
     ],
 )
 
-
-
-
-#callback for switched temperature data source
-@app.callback(
-    Output("pi-mode-store", "data"),
-    Output("toggle-pi-btn", "children"),
-    Output("toggle-pi-btn", "style"),
-    Input("toggle-pi-btn", "n_clicks"),
-    State("pi-mode-store", "data"),
-    prevent_initial_call=True,
-)
-def toggle_pi_source(n_clicks, current_mode):
-    if not n_clicks:
-        return no_update, no_update, no_update
-
-    new_mode = "pi" if current_mode == "sim" else "sim"
-    command = "ON" if new_mode == "pi" else "OFF"
-
-    ca_cert = os.environ.get("MQTT_CA_CERT")
-    ca_path = str(ROOT / ca_cert) if ca_cert and not Path(ca_cert).is_absolute() else ca_cert
-
-    publish.single(
-        topic="iot/sensors/temp-sensor-001/thermostat",
-        payload=command,
-        qos=1,
-        retain=True,
-        hostname=os.environ["MQTT_HOST"],
-        port=int(os.environ.get("MQTT_PORT", 8883)),
-        auth={
-            "username": os.environ["MQTT_PUBLISHER_USERNAME"],
-            "password": os.environ["MQTT_PUBLISHER_PASSWORD"],
-        },
-        tls={"ca_certs": ca_path, "cert_reqs": ssl.CERT_REQUIRED},
-    )
-
-    if new_mode == "pi":
-        return (
-            "pi",
-            "Live DHT11 sensor stream(switch to sim)",
-            {
-                "padding": "10px 16px",
-                "borderRadius": "8px",
-                "border": "1px solid #10b981",
-                "backgroundColor": "#064e3b",
-                "color": "#ffffff",
-                "fontWeight": "600",
-                "cursor": "pointer",
-            },
-        )
-    return (
-        "sim",
-        "Temperature Source Detected: Switch to Raspberry Pi",
-        {
-            "padding": "10px 16px",
-            "borderRadius": "8px",
-            "border": "1px solid #38bdf8",
-            "backgroundColor": "#0f172a",
-            "color": "#f8fafc",
-            "fontWeight": "600",
-            "cursor": "pointer",
-        },
-    )
 
 @app.callback(
     Output("rooms-store", "data"),
