@@ -1,0 +1,7 @@
+task,model,anomaly_source,positive_rows,detected_rows,recall
+temperature,random_forest,injected,124,0,0.0
+temperature,xgboost,injected,124,0,0.0
+broad,random_forest,injected,24162,24162,1.0
+broad,random_forest,retro,5070,5070,1.0
+broad,xgboost,injected,24162,23823,0.985969704494661
+broad,xgboost,retro,5070,5010,0.9881656804733728

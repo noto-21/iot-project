@@ -1,0 +1,13 @@
+task,model,metric,lower_95,upper_95,test_days
+temperature,random_forest,precision,0.0,0.0,15
+temperature,random_forest,recall,0.0,0.0,15
+temperature,random_forest,f1,0.0,0.0,15
+temperature,xgboost,precision,0.0,0.0,15
+temperature,xgboost,recall,0.0,0.0,15
+temperature,xgboost,f1,0.0,0.0,15
+broad,random_forest,precision,0.008794574667383637,0.023320738106503622,15
+broad,random_forest,recall,1.0,1.0,15
+broad,random_forest,f1,0.01743567692974367,0.04557853687951938,15
+broad,xgboost,precision,0.00870630662748657,0.023511263458858546,15
+broad,xgboost,recall,0.9624666136515774,0.9991382637825432,15
+broad,xgboost,f1,0.017258539856222457,0.04593312864100591,15

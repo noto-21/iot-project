@@ -1,0 +1,22 @@
+{
+  "model_version": "room-cycles-isolation-forest-v1",
+  "model_name": "isolation forest",
+  "kind": "isolation_forest",
+  "status": "experimental",
+  "training_status": "trained_experimental",
+  "evaluation_status": "offline_synthetic_test",
+  "sha256": "9223f3ca6d1aef4ed5a36da5908a87dbcaee76e06dea9e9a96f1ff1988bb8e68",
+  "feature_columns": [
+    "relative_deviation",
+    "peer_residual_c"
+  ],
+  "threshold": 0.7989637617413508,
+  "source_artifact": "room_cycles_isolation_forest.joblib",
+  "baseline_window_accepted_samples": 900,
+  "minimum_live_observations": 5,
+  "score_definition": "negative isolation forest score_samples; not a probability",
+  "evaluation_report": "backend/ml/reports/room_cycles_isolation/results.md",
+  "previous_model_version": "synthetic-year-xgboost-v1",
+  "live_integration_authorized": true,
+  "limitations": "synthetic heating-fault evaluation only; short cold-start warmup differs from the 30-minute offline warmup"
+}

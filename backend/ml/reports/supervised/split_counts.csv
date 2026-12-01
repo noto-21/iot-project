@@ -1,0 +1,13 @@
+device,split,rows,broad_positives,temperature_positives
+pi4,train,1239774,218,0
+pi4,validation,38156,92,0
+pi4,test,469782,7467,0
+pi5,train,989612,3625,0
+pi5,validation,113823,82,0
+pi5,test,473709,7445,124
+pi6,train,1206575,537,182
+pi6,validation,92233,80,0
+pi6,test,474835,7358,0
+pi7,train,1234533,0,0
+pi7,validation,97312,488,195
+pi7,test,470538,6962,0

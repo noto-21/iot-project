@@ -1,0 +1,16 @@
+model,fault_code,fault,positive_rows,detected,recall
+xgboost,1,random,1034,1034,1.0
+xgboost,2,malfunction,5469,4865,0.889559334430426
+xgboost,4,bias,5666,5666,1.0
+xgboost,8,drift,4070,4067,0.9992628992628992
+xgboost,16,polynomial drift,3929,3655,0.9302621532196488
+random_forest,1,random,1034,1034,1.0
+random_forest,2,malfunction,5469,5214,0.9533735600658255
+random_forest,4,bias,5666,5666,1.0
+random_forest,8,drift,4070,4063,0.9982800982800982
+random_forest,16,polynomial drift,3929,3684,0.937643166200051
+isolation_forest,1,random,1034,1034,1.0
+isolation_forest,2,malfunction,5469,4752,0.8688974218321448
+isolation_forest,4,bias,5666,2263,0.39939992940345925
+isolation_forest,8,drift,4070,4069,0.9997542997542997
+isolation_forest,16,polynomial drift,3929,3062,0.779333163654874

@@ -1,0 +1,70 @@
+{
+  "independent_seed_heating": {
+    "readings": 169200,
+    "positive_readings": 1293,
+    "threshold": 0.7989637617413508,
+    "precision": 0.8608521970705726,
+    "recall": 1.0,
+    "f1": 0.9252236135957066,
+    "roc_auc": 0.999377631665148,
+    "pr_auc_ap": 0.8608521970705726,
+    "tn": 167698,
+    "fp": 209,
+    "fn": 0,
+    "tp": 1293,
+    "false_positive_rate": 0.0012447366697040624,
+    "false_alerts_per_10000_normal": 12.447366697040623,
+    "flagged_per_room": {
+      "temp-sensor-001": 0,
+      "temp-sensor-002": 279,
+      "temp-sensor-003": 119,
+      "temp-sensor-004": 1104
+    }
+  },
+  "warm_house_without_faults": {
+    "readings": 169200,
+    "normal_readings": 169200,
+    "false_positives": 0,
+    "false_positive_rate": 0.0,
+    "flagged_per_room": {
+      "temp-sensor-001": 0,
+      "temp-sensor-002": 0,
+      "temp-sensor-003": 0,
+      "temp-sensor-004": 0
+    }
+  },
+  "stable_sensors_without_faults": {
+    "readings": 169200,
+    "normal_readings": 169200,
+    "false_positives": 0,
+    "false_positive_rate": 0.0,
+    "flagged_per_room": {
+      "temp-sensor-001": 0,
+      "temp-sensor-002": 0,
+      "temp-sensor-003": 0,
+      "temp-sensor-004": 0
+    }
+  },
+  "actual_publisher_pattern": {
+    "readings": 3600,
+    "positive_readings": 438,
+    "threshold": 0.7989637617413508,
+    "precision": 0.85546875,
+    "recall": 1.0,
+    "f1": 0.9221052631578948,
+    "roc_auc": 0.9882985452245414,
+    "pr_auc_ap": 0.85546875,
+    "tn": 3088,
+    "fp": 74,
+    "fn": 0,
+    "tp": 438,
+    "false_positive_rate": 0.02340290955091714,
+    "false_alerts_per_10000_normal": 234.0290955091714,
+    "flagged_per_room": {
+      "temp-sensor-001": 0,
+      "temp-sensor-002": 0,
+      "temp-sensor-003": 0,
+      "temp-sensor-004": 512
+    }
+  }
+}

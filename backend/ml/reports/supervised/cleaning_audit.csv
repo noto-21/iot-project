@@ -1,0 +1,5 @@
+device,raw_rows,invalid_timestamps,unusable_temperature,unusable_label,raw_positive_labels,temperature_positive_labels,temperature_positives_with_invalid_reading,conflicting_rows_quarantined,duplicate_device_times_removed,usable_rows
+pi4,1779729,0,31754,0,7846,0,0,0,0,1747975
+pi5,1626894,0,12274,0,15274,3910,3786,0,37210,1577410
+pi6,1776257,0,2348,0,7977,182,0,0,0,1773909
+pi7,1822705,0,19114,1086,11551,3197,3002,0,0,1802514

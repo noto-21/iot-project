@@ -1,0 +1,4 @@
+model,events,left_censored_excluded,events_detected,event_recall,median_detected_delay_seconds
+isolation_forest,888,14,888,1.0,0.0
+random_forest,888,14,888,1.0,0.0
+xgboost,888,14,888,1.0,0.0

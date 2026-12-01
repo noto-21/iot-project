@@ -1,0 +1,22 @@
+{
+  "model_version": "room-cycles-isolation-forest-v1",
+  "seed": 20261204,
+  "batch": "fake-random-trends-a0a8a59b",
+  "first_detection_seconds": 40.0,
+  "temperature_c": 20.19,
+  "baseline_c": 22.3799991607666,
+  "deviation_c": -2.1899986267089844,
+  "score": 0.7994884026499137,
+  "score_threshold": 0.7989637617413508,
+  "linked_anomaly_alert": true,
+  "recovered_temperature_c": 22.4,
+  "recovery_seconds": 156.0,
+  "bedroom_heating_detected": true,
+  "stable_room_alert_readings": 0,
+  "scored_readings": 316,
+  "true_positive_readings": 90,
+  "false_positive_readings": 33,
+  "false_negative_readings": 32,
+  "limitation": "one synthetic live cycle; not real-world accuracy",
+  "dashboard": "four stored sensors and isolation forest model metadata"
+}

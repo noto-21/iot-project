@@ -1,0 +1,202 @@
+{
+  "status": "experimental_offline_candidate",
+  "model": "isolation_forest",
+  "feature_columns": [
+    "relative_deviation",
+    "peer_residual_c"
+  ],
+  "seed": 20261203,
+  "dataset_readings": 63072000,
+  "dataset_anomaly_readings": 273248,
+  "fault_events": 3130,
+  "interval_seconds": 2,
+  "split_days": {
+    "train": [
+      0,
+      255
+    ],
+    "validation": [
+      255,
+      310
+    ],
+    "test": [
+      310,
+      365
+    ]
+  },
+  "fitting_normal_readings": 200000,
+  "validation_sample_readings": 220000,
+  "test_readings": 9306000,
+  "warmup_seconds_per_day": 1800,
+  "fitting": "normal readings outside injected events only; no labels as input",
+  "validation_selection": "maximum f1 subject to <=0.1% validation false positive rate",
+  "parameters": {
+    "n_estimators": 200,
+    "max_samples": 1024
+  },
+  "threshold": 0.7989637617413508,
+  "validation": {
+    "readings": 220000,
+    "positive_readings": 921,
+    "threshold": 0.7989637617413508,
+    "precision": 0.8647887323943662,
+    "recall": 1.0,
+    "f1": 0.9274924471299094,
+    "roc_auc": 0.9996462463312321,
+    "pr_auc_ap": 0.8647887323943662,
+    "tn": 218935,
+    "fp": 144,
+    "fn": 0,
+    "tp": 921,
+    "false_positive_rate": 0.0006572971393880746,
+    "false_alerts_per_10000_normal": 6.572971393880747
+  },
+  "test_raw": {
+    "readings": 9306000,
+    "positive_readings": 39476,
+    "threshold": 0.7989637617413508,
+    "precision": 0.8388975072784071,
+    "recall": 1.0,
+    "f1": 0.9123918042827592,
+    "roc_auc": 0.9995478887228912,
+    "pr_auc_ap": 0.8388975072784071,
+    "tn": 9258943,
+    "fp": 7581,
+    "fn": 0,
+    "tp": 39476,
+    "false_positive_rate": 0.0008181061204827182,
+    "false_alerts_per_10000_normal": 8.181061204827182
+  },
+  "test_with_baseline_gate": {
+    "readings": 9306000,
+    "positive_readings": 39476,
+    "threshold": 0.5,
+    "precision": 0.9949324752324727,
+    "recall": 0.9947056439355558,
+    "f1": 0.9948190466539149,
+    "tn": 9266324,
+    "fp": 200,
+    "fn": 209,
+    "tp": 39267,
+    "false_positive_rate": 2.158306609900325e-05,
+    "false_alerts_per_10000_normal": 0.2158306609900325
+  },
+  "baseline_rule": {
+    "readings": 9306000,
+    "positive_readings": 39476,
+    "threshold": 0.5,
+    "precision": 0.9949324752324727,
+    "recall": 0.9947056439355558,
+    "f1": 0.9948190466539149,
+    "tn": 9266324,
+    "fp": 200,
+    "fn": 209,
+    "tp": 39267,
+    "false_positive_rate": 2.158306609900325e-05,
+    "false_alerts_per_10000_normal": 0.2158306609900325
+  },
+  "events": {
+    "events": 449,
+    "detected_events": 449,
+    "event_recall": 1.0,
+    "median_delay_seconds": 0.0,
+    "p95_delay_seconds": 0.0
+  },
+  "candidates": [
+    {
+      "parameters": {
+        "n_estimators": 100,
+        "max_samples": 256
+      },
+      "validation": {
+        "readings": 220000,
+        "positive_readings": 921,
+        "threshold": 0.7657836075668123,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "roc_auc": 0.9987538741732435,
+        "pr_auc_ap": 0.7145073700543056,
+        "tn": 218901,
+        "fp": 178,
+        "fn": 921,
+        "tp": 0,
+        "false_positive_rate": 0.0008124922972991478,
+        "false_alerts_per_10000_normal": 8.124922972991477
+      }
+    },
+    {
+      "parameters": {
+        "n_estimators": 100,
+        "max_samples": 1024
+      },
+      "validation": {
+        "readings": 220000,
+        "positive_readings": 921,
+        "threshold": 0.7974761397980326,
+        "precision": 0.8631677600749765,
+        "recall": 1.0,
+        "f1": 0.9265593561368209,
+        "roc_auc": 0.9996371172042962,
+        "pr_auc_ap": 0.8631677600749765,
+        "tn": 218933,
+        "fp": 146,
+        "fn": 0,
+        "tp": 921,
+        "false_positive_rate": 0.0006664262663240201,
+        "false_alerts_per_10000_normal": 6.664262663240201
+      }
+    },
+    {
+      "parameters": {
+        "n_estimators": 200,
+        "max_samples": 256
+      },
+      "validation": {
+        "readings": 220000,
+        "positive_readings": 921,
+        "threshold": 0.7608998555744818,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "roc_auc": 0.9987447450463075,
+        "pr_auc_ap": 0.7200938232994527,
+        "tn": 218887,
+        "fp": 192,
+        "fn": 921,
+        "tp": 0,
+        "false_positive_rate": 0.0008763961858507662,
+        "false_alerts_per_10000_normal": 8.763961858507662
+      }
+    },
+    {
+      "parameters": {
+        "n_estimators": 200,
+        "max_samples": 1024
+      },
+      "validation": {
+        "readings": 220000,
+        "positive_readings": 921,
+        "threshold": 0.7989637617413508,
+        "precision": 0.8647887323943662,
+        "recall": 1.0,
+        "f1": 0.9274924471299094,
+        "roc_auc": 0.9996462463312321,
+        "pr_auc_ap": 0.8647887323943662,
+        "tn": 218935,
+        "fp": 144,
+        "fn": 0,
+        "tp": 921,
+        "false_positive_rate": 0.0006572971393880746,
+        "false_alerts_per_10000_normal": 6.572971393880747
+      }
+    }
+  ],
+  "deployment_approved": false,
+  "limitations": [
+    "all faults and labels are synthetic; this is not real-home accuracy",
+    "labels use a two-degree injected-offset rule, so a direct rule is a necessary baseline",
+    "daily features exclude their first 30 minutes for causal baseline warmup",
+    "test thresholds and model parameters were not tuned on test outcomes"
+  ]
+}

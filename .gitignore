@@ -220,4 +220,19 @@ __marimo__/
 .streamlit/secrets.toml
 
 # *.sh
+
+# Local backend development database and secrets
+*.sqlite3
+*.sqlite3-*
+.env
+
+# private offline ml experiment binaries
+backend/ml/experiments/
+
+# local research datasets; preserve original archives outside git
+backend/ml/datasets/
+
+# local publisher resume checkpoints
+.runtime/
+
 certs/

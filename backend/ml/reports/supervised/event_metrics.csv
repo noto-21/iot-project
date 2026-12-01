@@ -1,0 +1,5 @@
+task,model,events,events_detected,event_recall,median_detected_delay_seconds
+broad,random_forest,221,221,1.0,0.0
+broad,xgboost,221,221,1.0,0.0
+temperature,random_forest,2,0,0.0,
+temperature,xgboost,2,0,0.0,
