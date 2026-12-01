@@ -1,4 +1,0 @@
-# optional serial pi publisher preserved from the data branch; no ml stack needed.
-paho-mqtt>=2.1,<3
-python-dotenv>=1,<2
-pyserial>=3.5,<4
