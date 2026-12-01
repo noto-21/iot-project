@@ -26,6 +26,12 @@ import os
 import ssl
 import paho.mqtt.publish as publish
 
+#imports for switching simulated script with raspberry pi
+from pathlib import Path
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env", override=False)
 
 app = Dash(__name__, title="home temperature")
 COLD_THRESHOLD = 19.0
@@ -285,14 +291,15 @@ def toggle_pi_source(n_clicks, current_mode):
     if not n_clicks:
         return no_update, no_update, no_update
 
-
     new_mode = "pi" if current_mode == "sim" else "sim"
+    command = "ON" if new_mode == "pi" else "OFF"
 
+    ca_cert = os.environ.get("MQTT_CA_CERT")
+    ca_path = str(ROOT / ca_cert) if ca_cert and not Path(ca_cert).is_absolute() else ca_cert
 
-    # Publish retained control message so both PC simulator and Raspberry Pi switch immediately
     publish.single(
-        topic="iot/control/temp-sensor-001/source",
-        payload=new_mode,
+        topic="iot/sensors/temp-sensor-001/thermostat",
+        payload=command,
         qos=1,
         retain=True,
         hostname=os.environ["MQTT_HOST"],
@@ -301,14 +308,13 @@ def toggle_pi_source(n_clicks, current_mode):
             "username": os.environ["MQTT_PUBLISHER_USERNAME"],
             "password": os.environ["MQTT_PUBLISHER_PASSWORD"],
         },
-        tls={"ca_certs": os.environ["MQTT_CA_CERT"], "cert_reqs": ssl.CERT_REQUIRED},
+        tls={"ca_certs": ca_path, "cert_reqs": ssl.CERT_REQUIRED},
     )
-
 
     if new_mode == "pi":
         return (
             "pi",
-            "Living Room Source: Raspberry Pi LIVE (Switch to Simulator)",
+            "Live DHT11 sensor stream(switch to sim)",
             {
                 "padding": "10px 16px",
                 "borderRadius": "8px",
@@ -321,7 +327,7 @@ def toggle_pi_source(n_clicks, current_mode):
         )
     return (
         "sim",
-        "Living Room Source: Simulator (Switch to Raspberry Pi)",
+        "Temperature Source Detected: Switch to Raspberry Pi",
         {
             "padding": "10px 16px",
             "borderRadius": "8px",
@@ -332,7 +338,6 @@ def toggle_pi_source(n_clicks, current_mode):
             "cursor": "pointer",
         },
     )
-
 
 @app.callback(
     Output("rooms-store", "data"),
