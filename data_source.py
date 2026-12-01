@@ -13,11 +13,7 @@ from pprint import pprint as pp
 from typing import Optional
 import paho.mqtt.client as mqtt
 from paho.mqtt.enums import CallbackAPIVersion
-
-try:
-    from serial import Serial
-except ImportError:
-    Serial = None
+from serial import Serial
 
 
 # Config
