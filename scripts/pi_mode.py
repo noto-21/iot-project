@@ -2,7 +2,7 @@
 
 import json
 
-from data.data_source import ROOT, connect_publisher
+from data_source import ROOT, connect_publisher
 
 
 def main():

@@ -18,6 +18,8 @@ TOKENS = {role: f"test-only-{role}-" + role[0] * 40 for role in ("noah", "sami",
 
 class AuthorizationTests(unittest.TestCase):
     def setUp(self):
+        # permission tests use placeholder inference regardless of the private .env.
+        self.enterContext(patch.dict("os.environ", {"IOT_MODEL_ENABLED": "false"}))
         self.database = FakeDatabase()
         self.client = TestClient(create_app(self.database, TokenAuthenticator(TOKENS)))
         self.addCleanup(self.client.close)

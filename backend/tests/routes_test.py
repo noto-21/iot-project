@@ -20,6 +20,8 @@ from backend.tests.sqlite_repository import Database
 
 class DashboardFeatureTests(unittest.TestCase):
     def setUp(self):
+        # these route contracts explicitly exercise the model-disabled configuration.
+        self.enterContext(patch.dict("os.environ", {"IOT_MODEL_ENABLED": "false"}))
         self.temp = tempfile.TemporaryDirectory()
         self.db = Database(Path(self.temp.name) / "test.sqlite3")
         app = create_app(self.db)

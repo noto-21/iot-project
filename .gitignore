@@ -238,3 +238,6 @@ backend/ml/datasets/
 certs/
 
 .env*
+
+# keep the public setup template available to new checkouts
+!.env.example

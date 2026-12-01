@@ -1,5 +1,23 @@
 # setup
 
+## integrated branch updates
+
+the laptop still starts with `start.cmd`. the newer pi implementation is now in
+`data/data_source.py` with its hardware config in `data/ds_config.json`. root
+`data_source.py` is the three-room laptop simulator, and root `ds_config.json`
+remains the backend's registered-device configuration. keep the four device ids
+consistent across both configs. `pi_publisher.py` preserves the older annotated
+serial publisher for reference; use the newer `data/data_source.py` for separate
+pi mqtt publish and control-subscription credentials.
+
+on the pi, after its environment and serial device are configured, run
+`python data/data_source.py` from the repository root. both publisher and
+subscriber mqtt credentials are required by that version. do not run both pi
+publisher scripts at once. the new dashboard intentionally removes the old source
+switch button; `start.cmd` requests hardware mode through the retained control
+topic. a failed serial read can still fall back to simulation; inspect `source`
+before describing a reading as real hardware data.
+
 ## shortest command for sami's laptop and the existing pi publisher
 
 from cmd in the project folder, run:
@@ -10,12 +28,12 @@ start.cmd
 
 startup also sends retained `ON` to
 `iot/sensors/temp-sensor-001/thermostat`, requesting the pi publisher's dht11
-serial mode automatically. the pi must already run `pi_publisher.py` and have
+serial mode automatically. the pi must already run `data/data_source.py` and have
 permission to subscribe to that control topic. broker acknowledgement confirms
 delivery of the command to the broker, not successful hardware reading. the pi
 script can fall back to fake values if serial fails; confirm `source=hardware`
-with `python -B -m scripts.watch_sensor` and check the pi terminal. the ui button
-can still switch modes afterward; the next `start.cmd` requests hardware again.
+with `python -B -m scripts.watch_sensor` and check the pi terminal. the latest ui
+removes the old mode button; startup requests hardware through mqtt instead.
 
 first fill in this laptop's root `.env` using the existing private credentials;
 python 3.13 and internet access are required. the command prepares dependencies
@@ -134,7 +152,7 @@ one terminal displays the four sensor outputs. ctrl+c or closing the terminal st
 ## what you need
 
 - windows and 64-bit python 3.13 installed with its launcher or `python` available.
-- this repository checked out on branch `ali-ai`, with `certs/emqxsl-ca.crt` and the included model artifacts.
+- this repository checked out on branch `updated-sami`, with `certs/emqxsl-ca.crt` and the included model artifacts.
 - internet access to install packages and reach mqtt port 8883 and your postgres pooler port 5432.
 - private database login urls, mqtt credentials, and three distinct api tokens in `.env`.
 - an already provisioned cloud database and mqtt broker. no local postgres server, node.js or separate frontend installation is required for the live pipeline.

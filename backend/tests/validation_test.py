@@ -5,7 +5,7 @@
 
 import unittest
 from datetime import date
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from pydantic import ValidationError
 
@@ -18,6 +18,8 @@ from backend.ml.model_test import artifact_status
 
 class StandardizerTests(unittest.TestCase):
     def setUp(self):
+        # schema tests must not inherit live model settings from the local machine.
+        self.enterContext(patch.dict("os.environ", {"IOT_MODEL_ENABLED": "false"}))
         self.payload = {
             "device_id": "sensor-01",
             "timestamp": "2026-10-01T12:00:00-05:00",

@@ -5,7 +5,7 @@
 
 import sys
 
-from data.data_source import main
+from data_source import main
 
 if __name__ == "__main__":
     sys.argv = [sys.argv[0], "--demo"]
