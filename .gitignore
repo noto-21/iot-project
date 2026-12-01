@@ -237,4 +237,4 @@ backend/ml/datasets/
 
 certs/
 
-*.example
+.env*
